@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { diaEnEspana, diaLegible, fechaDocumentoDePedido } from "./fecha-documento";
+import {
+  diaEnEspana,
+  diaLegible,
+  fechaDocumentoDePedido,
+  fechaFacturaElegida,
+} from "./fecha-documento";
 
 describe("fecha del documento de un pedido", () => {
   it("un día se queda como está (pedidos textil)", () => {
@@ -43,5 +48,36 @@ describe("diaLegible", () => {
   it("escribe el día como dd/mm/aaaa", () => {
     expect(diaLegible("2026-09-19")).toBe("19/09/2026");
     expect(diaLegible("2026-09-19T10:00:00Z")).toBe("19/09/2026");
+  });
+});
+
+describe("fechaFacturaElegida", () => {
+  it("sin elegir, la del pedido", () => {
+    expect(fechaFacturaElegida("", "2026-11-18", "2026-11-30")).toEqual({
+      ok: true,
+      fecha: "2026-11-18",
+    });
+    expect(fechaFacturaElegida(null, "2026-11-18", "2026-11-30")).toEqual({
+      ok: true,
+      fecha: "2026-11-18",
+    });
+  });
+
+  it("se puede cambiar a otro día, también anterior al pedido o de hoy", () => {
+    expect(fechaFacturaElegida("2026-11-25", "2026-11-18", "2026-11-30")).toEqual({
+      ok: true,
+      fecha: "2026-11-25",
+    });
+    expect(fechaFacturaElegida("2026-11-30", "2026-11-18", "2026-11-30").ok).toBe(true);
+    expect(fechaFacturaElegida("2026-11-01", "2026-11-18", "2026-11-30").ok).toBe(true);
+  });
+
+  it("no en el futuro ni un día que no existe", () => {
+    expect(fechaFacturaElegida("2026-12-01", "2026-11-18", "2026-11-30")).toEqual({
+      ok: false,
+      error: "La fecha de la factura no puede ser posterior a hoy",
+    });
+    expect(fechaFacturaElegida("2026-02-30", "2026-11-18", "2026-11-30").ok).toBe(false);
+    expect(fechaFacturaElegida("30/11/2026", "2026-11-18", "2026-11-30").ok).toBe(false);
   });
 });

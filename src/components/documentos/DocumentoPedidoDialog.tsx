@@ -25,7 +25,7 @@ import { eur, numeroJusto } from "@/lib/format";
 import { invalidarTrasGuardar } from "@/lib/cache";
 import { avisarError, mensajeDeError } from "@/lib/errores";
 import { calcularTotales } from "@/dominio/importes";
-import { diaEnEspana, diaLegible } from "@/dominio/fecha-documento";
+import { diaEnEspana, diaLegible, fechaFacturaElegida } from "@/dominio/fecha-documento";
 import {
   cabeEnTicket,
   decidirDocumento,
@@ -100,6 +100,8 @@ export type PeticionDocumento = {
   notas: string | null;
   lineas?: LineaEmision[];
   metodo_pago?: string | null;
+  /** Solo factura: la fecha elegida en la vista previa ('yyyy-mm-dd'). */
+  fecha?: string;
 };
 
 /**
@@ -165,6 +167,8 @@ export function DocumentoPedidoDialog({
   const [vistaPrevia, setVistaPrevia] = useState(false);
   const [lineasEd, setLineasEd] = useState<LineaEditable[]>([]);
   const [metodoPago, setMetodoPago] = useState("");
+  // La fecha de la factura: la del pedido por defecto; se puede cambiar.
+  const [fechaFactura, setFechaFactura] = useState("");
   // Un ticket sale sin datos del cliente ni notas (decisión de Javier,
   // 18-11-2026). Con «Añadir datos del cliente» se enseñan y van en el ticket.
   const [datosTicket, setDatosTicket] = useState(false);
@@ -195,6 +199,7 @@ export function DocumentoPedidoDialog({
     setDireccion(data.receptor.direccion ?? "");
     setLineasEd(data.lineas.map(lineaAEditable));
     setMetodoPago(data.metodo_pago ?? "");
+    setFechaFactura(data.fecha_pedido ?? diaEnEspana(new Date()));
   }, [data]);
 
   // El documento que no cuadra, congelado al abrir: tras la rectificativa la
@@ -251,9 +256,15 @@ export function DocumentoPedidoDialog({
       ),
     [lineasEd, recargo],
   );
+  // La fecha del pedido, la de un ticket siempre. La factura sale con ella por
+  // defecto y se puede cambiar en la vista previa, sin pasar de hoy.
+  const hoy = diaEnEspana(new Date());
+  const fecha = preparado?.fecha_pedido ?? hoy;
+  const fechaElegida = fechaFacturaElegida(fechaFactura, fecha, hoy);
   const erroresVista = [
     ...(nombre.trim() === "" ? ["Falta el nombre del cliente"] : []),
     ...(revision.ok ? [] : revision.errores),
+    ...(fechaElegida.ok ? [] : [fechaElegida.error]),
   ];
   const tipoFiscal = tipoElegido ?? preparado?.tipo_fiscal ?? null;
 
@@ -275,10 +286,6 @@ export function DocumentoPedidoDialog({
         : null,
     [preparado, nombre, nif, tipoFiscal],
   );
-
-  // La fecha es la del pedido y no se cambia: el servidor la vuelve a leer
-  // del pedido al emitir. Aquí solo se enseña.
-  const fecha = preparado?.fecha_pedido ?? diaEnEspana(new Date());
 
   // Con «Quiero factura» marcado en la web o con recargo de equivalencia no
   // hay ticket (la base tampoco lo deja).
@@ -310,7 +317,13 @@ export function DocumentoPedidoDialog({
         direccion: direccion.trim(),
         tipo_fiscal: tipoFiscal,
         notas: sinDatos ? null : notas.trim() || null,
-        ...(deLaVista ? { lineas: revision.lineas, metodo_pago: metodoPago.trim() || null } : {}),
+        ...(deLaVista
+          ? {
+              lineas: revision.lineas,
+              metodo_pago: metodoPago.trim() || null,
+              ...(fechaElegida.ok ? { fecha: fechaElegida.fecha } : {}),
+            }
+          : {}),
       });
       // Emitido: todo lo leído pasa a viejo (Gerencia › Fiscal, pedidos sin
       // documento...), también si luego falla el PDF. emitir() no va por
@@ -387,7 +400,10 @@ export function DocumentoPedidoDialog({
             </DialogHeader>
             <VistaPreviaFactura
               emisor={preparado.emisor ?? null}
-              fecha={fecha}
+              fecha={fechaFactura || fecha}
+              fechaPedido={fecha}
+              hoy={hoy}
+              onFecha={setFechaFactura}
               nombre={nombre}
               nif={nif}
               direccion={direccion}
@@ -588,7 +604,11 @@ export function DocumentoPedidoDialog({
                     <p className="flex h-10 items-center text-sm font-medium tabular-nums">
                       {diaLegible(fecha)}
                     </p>
-                    <p className="text-xs text-muted-foreground">La del pedido: no se cambia.</p>
+                    <p className="text-xs text-muted-foreground">
+                      {principal === "ticket"
+                        ? "La del pedido: no se cambia."
+                        : "La del pedido; en la factura se puede cambiar al revisarla."}
+                    </p>
                   </div>
                   {(principal !== "ticket" || datosTicket) && (
                     <div className="space-y-1.5">

@@ -36,6 +36,15 @@ export interface Novedad {
 /** Lo más nuevo arriba. Cada PR añade la suya al principio. */
 export const NOVEDADES: Novedad[] = [
   {
+    id: "2026-11-30-fecha-factura-editable",
+    fecha: "2026-11-30",
+    tipo: "mejora",
+    titulo: "Fecha de la factura editable",
+    resumen: "La factura sale con la fecha del pedido, pero al revisarla puedes cambiarla.",
+    puntos: ["No puede ser posterior a hoy. El ticket sigue con la fecha del pedido."],
+    enlace: { ruta: "/panel/pedidos", texto: "Ver pedidos" },
+  },
+  {
     id: "2026-11-18-hora-de-madrid",
     fecha: "2026-11-18",
     tipo: "arreglo",

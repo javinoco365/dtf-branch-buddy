@@ -49,6 +49,7 @@ export function DocumentoTextilDialog({
             // Solo la factura: lo revisado y editado en su vista previa.
             lineas: p.lineas,
             metodo_pago: p.metodo_pago,
+            fecha: p.fecha,
           },
         })
       }

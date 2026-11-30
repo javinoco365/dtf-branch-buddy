@@ -20,15 +20,17 @@ function baseDeLinea(l: LineaEditable): number | null {
 
 /**
  * La factura tal como va a salir, con todo editable menos lo que no puede
- * cambiar: el número (lo asigna la base al emitir, correlativo), la fecha (la
- * del pedido, decisión de Javier del 8-10-2026) y los datos de la sociedad
- * (Ajustes › Empresa).
+ * cambiar: el número (lo asigna la base al emitir, correlativo) y los datos de
+ * la sociedad (Ajustes › Empresa). La fecha sale con la del pedido y se puede
+ * cambiar (decisión de Javier, 30-11-2026), sin pasar de hoy.
  *
  * Es una hoja blanca también en modo oscuro: tiene que parecerse al PDF.
  */
 export function VistaPreviaFactura({
   emisor,
   fecha,
+  fechaPedido,
+  hoy,
   nombre,
   nif,
   direccion,
@@ -37,6 +39,7 @@ export function VistaPreviaFactura({
   notas,
   totales,
   errores,
+  onFecha,
   onNombre,
   onNif,
   onDireccion,
@@ -45,7 +48,13 @@ export function VistaPreviaFactura({
   onNotas,
 }: {
   emisor: EmisorVista | null;
+  /** La fecha de la factura, 'yyyy-mm-dd'. Empieza con la del pedido. */
   fecha: string;
+  /** La del pedido: la que sale si no se cambia. */
+  fechaPedido: string;
+  /** Hoy en Madrid: la factura no se fecha después. */
+  hoy: string;
+  onFecha: (v: string) => void;
   nombre: string;
   nif: string;
   direccion: string;
@@ -86,10 +95,22 @@ export function VistaPreviaFactura({
           <p className="text-neutral-600">
             Nº <span className="italic">se asigna al emitir</span>
           </p>
-          <p className="text-neutral-600">
-            Fecha: <span className="font-medium text-neutral-900">{diaLegible(fecha)}</span>
+          <label className="flex items-center gap-2 text-neutral-600 sm:justify-end">
+            Fecha:
+            <Input
+              type="date"
+              value={fecha}
+              max={hoy}
+              onChange={(e) => onFecha(e.target.value)}
+              aria-label="Fecha de la factura"
+              className={`${campo} w-auto font-medium`}
+            />
+          </label>
+          <p className="text-[11px] text-neutral-400">
+            {fecha === fechaPedido
+              ? "La del pedido; puedes cambiarla"
+              : `El pedido es del ${diaLegible(fechaPedido)}`}
           </p>
-          <p className="text-[11px] text-neutral-400">La fecha es la del pedido</p>
         </div>
       </div>
 
