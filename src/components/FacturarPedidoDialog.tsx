@@ -114,6 +114,8 @@ export function FacturarPedidoDialog({
             pedido_id: pedidoId,
             notas: p.notas,
             metodo_pago: p.metodo_pago,
+            // La elegida en la vista previa; sin ella, la del pedido.
+            fecha: p.fecha,
           },
         });
       }}

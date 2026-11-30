@@ -27,7 +27,7 @@ import {
   totalDevuelto,
   type DevolucionParaDocumento,
 } from "@/dominio/factura-desde-pedido";
-import { diaEnEspana } from "@/dominio/fecha-documento";
+import { diaEnEspana, fechaFacturaElegida } from "@/dominio/fecha-documento";
 import {
   diaDelPedido,
   ordenarPedidos,
@@ -511,7 +511,8 @@ export const emitirFactura = createServerFn({ method: "POST" })
         tienda_id: z.string().uuid(),
         receptor: receptorSchema,
         lineas: z.array(lineaSchema).min(1, "Una factura sin líneas no se emite"),
-        // Solo cuenta sin pedido_id: el documento de un pedido lleva la fecha del pedido.
+        // Sin pedido_id, la de la factura (o hoy). Con pedido_id, la elegida en la
+        // vista previa; si no se manda, la del pedido.
         fecha: z.string().optional(),
         fecha_vencimiento: z.string().nullable().optional(),
         cliente_id: z.string().uuid().nullable().optional(),
@@ -524,7 +525,14 @@ export const emitirFactura = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const fecha = await fechaDeEmision(supabaseAdmin, context.userId, data);
+    let fecha = await fechaDeEmision(supabaseAdmin, context.userId, data);
+    // La factura de un pedido sale por defecto con la fecha del pedido, pero se
+    // puede cambiar en la vista previa (decisión de Javier, 30-11-2026).
+    if (data.pedido_id) {
+      const elegida = fechaFacturaElegida(data.fecha, fecha, diaEnEspana(new Date()));
+      if (!elegida.ok) throw new Error(elegida.error);
+      fecha = elegida.fecha;
+    }
     const r = await emitirConMetodoPago<ResultadoEmision>(
       supabaseAdmin,
       "emitir_factura",

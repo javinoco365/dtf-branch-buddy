@@ -53,3 +53,30 @@ export function diaLegible(dia: string): string {
   const [a, m, d] = dia.slice(0, 10).split("-");
   return `${d}/${m}/${a}`;
 }
+
+/** Un día 'yyyy-mm-dd' que existe en el calendario. */
+function esDiaValido(dia: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return false;
+  const [a, m, d] = dia.split("-").map(Number);
+  const f = new Date(Date.UTC(a, m - 1, d));
+  return f.getUTCFullYear() === a && f.getUTCMonth() === m - 1 && f.getUTCDate() === d;
+}
+
+/**
+ * La fecha con la que sale la factura de un pedido. Por defecto, la del
+ * pedido; se puede cambiar en la vista previa (decisión de Javier, 30-11-2026:
+ * antes, desde el 8-10-2026, era siempre la del pedido). Lo que se elige
+ * tiene que ser un día de verdad y no puede ser posterior a hoy (en Madrid):
+ * una factura no se fecha en el futuro.
+ */
+export function fechaFacturaElegida(
+  elegida: string | null | undefined,
+  delPedido: string,
+  hoy: string,
+): { ok: true; fecha: string } | { ok: false; error: string } {
+  const dia = (elegida ?? "").trim();
+  if (dia === "") return { ok: true, fecha: delPedido };
+  if (!esDiaValido(dia)) return { ok: false, error: "La fecha de la factura no es válida" };
+  if (dia > hoy) return { ok: false, error: "La fecha de la factura no puede ser posterior a hoy" };
+  return { ok: true, fecha: dia };
+}

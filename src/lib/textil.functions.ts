@@ -48,7 +48,11 @@ import {
 // cargándolos a demanda.
 import { lineasDesdePedido, receptorDesdePedido } from "@/dominio/factura-desde-pedido";
 import { LIMITES_TICKET, documentoVigente, esTipoFiscal } from "@/dominio/tickets";
-import { diaEnEspana, fechaDocumentoDePedido } from "@/dominio/fecha-documento";
+import {
+  diaEnEspana,
+  fechaDocumentoDePedido,
+  fechaFacturaElegida,
+} from "@/dominio/fecha-documento";
 import { resolverIdentidad } from "@/dominio/plantilla-presupuesto";
 import { normalizarEan } from "@/dominio/normalizar-textil";
 import { costeAlReescribir } from "@/dominio/stock-textil";
@@ -1705,6 +1709,8 @@ export const emitirDocumentoTextil = createServerFn({ method: "POST" })
           .min(1, "Una factura sin líneas no se emite")
           .optional(),
         metodo_pago: z.string().max(500).nullable().optional(),
+        // Solo factura: la fecha elegida en la vista previa. Sin ella, la del pedido.
+        fecha: z.string().nullable().optional(),
       })
       .parse(d),
   )
@@ -1740,9 +1746,16 @@ export const emitirDocumentoTextil = createServerFn({ method: "POST" })
       ) as Record<string, string>;
     }
 
-    // Con la fecha del pedido, siempre, aunque la serie ya tenga un documento
-    // posterior (decisión de Javier, 8-10-2026). Se lee del pedido, no del navegador.
-    const fecha = fechaDocumentoDePedido(pedido.fecha as string | null);
+    // Con la fecha del pedido, aunque la serie ya tenga un documento posterior
+    // (decisión de Javier, 8-10-2026). La factura puede llevar otra, elegida en
+    // la vista previa (30-11-2026); el ticket, siempre la del pedido.
+    const delPedido = fechaDocumentoDePedido(pedido.fecha as string | null);
+    const elegida =
+      data.documento === "factura"
+        ? fechaFacturaElegida(data.fecha, delPedido, diaEnEspana(new Date()))
+        : ({ ok: true, fecha: delPedido } as const);
+    if (!elegida.ok) throw new Error(elegida.error);
+    const fecha = elegida.fecha;
     const r = await emitirConMetodoPago<{ id: string; referencia: string }>(
       supabaseAdmin,
       "emitir_factura_textil",
