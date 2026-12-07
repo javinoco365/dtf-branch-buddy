@@ -36,6 +36,18 @@ export interface Novedad {
 /** Lo más nuevo arriba. Cada PR añade la suya al principio. */
 export const NOVEDADES: Novedad[] = [
   {
+    id: "2026-12-07-editar-facturas",
+    fecha: "2026-12-07",
+    tipo: "nuevo",
+    titulo: "Editar facturas y tickets ya emitidos",
+    resumen: "Si te equivocas en una factura o un ticket, ahora se corrige en el propio documento.",
+    puntos: [
+      "Con el lápiz en Facturas (tiendas y textil): cliente, líneas, fecha, notas.",
+      "El número no cambia. El PDF se rehace al guardar y el pedido abre el nuevo.",
+      "Queda constancia de quién lo cambió y cuándo.",
+    ],
+  },
+  {
     id: "2026-12-07-exportar-analisis-clientes",
     fecha: "2026-12-07",
     tipo: "mejora",

@@ -81,7 +81,10 @@ import {
   FileCheck2,
   Loader2,
   Undo2,
+  Pencil,
 } from "lucide-react";
+import { EditarDocumentoDialog } from "@/components/documentos/EditarDocumentoDialog";
+import { impedimentoEdicion } from "@/dominio/editar-factura";
 import { SiPuede } from "@/components/SiPuede";
 import { usePermisos } from "@/hooks/use-permisos";
 import { avisarError } from "@/lib/errores";
@@ -240,6 +243,7 @@ function Facturas() {
   const sePuedeBorrar = (f: any) =>
     impedimentoBorrado(f, ultimos, referenciaFactura(f.serie, f.ejercicio, f.numero)) === null;
   const [borrando, setBorrando] = useState<any>(null);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
   const [anulando, setAnulando] = useState<any>(null);
   const borrarFn = useServerFn(borrarUltimaFactura);
   const borrar = useMutation({
@@ -461,6 +465,17 @@ function Facturas() {
                           <FileCheck2 className="h-4 w-4" />
                         </Button>
                       )}
+                      {escribir && !impedimentoEdicion(f, facturas as any[]) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setEditandoId(f.id)}
+                          title="Editar (se rehace el PDF)"
+                          aria-label="Editar"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
                       {escribir &&
                         f.tipo !== "rectificativa" &&
                         situaciones.get(f.id)?.admite_cambios !== false && (
@@ -575,6 +590,12 @@ function Facturas() {
           borrar.mutate(borrando.id);
           setBorrando(null);
         }}
+      />
+
+      <EditarDocumentoDialog
+        origen="tienda"
+        documentoId={editandoId}
+        onOpenChange={(o) => !o && setEditandoId(null)}
       />
 
       {canjeando && (

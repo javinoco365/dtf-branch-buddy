@@ -5,7 +5,7 @@ import { exigeAdmin, exigeBorrar, exigeEscribir } from "./permisos-middleware";
 import { leerMiNivel } from "./nivel-sesion";
 import { puede } from "@/dominio/permisos";
 import { emitirConMetodoPago, faltaLaTabla, llamarRpc, tabla } from "./rpc";
-import { esMiembroTienda, exigirMiembroEmpresa } from "./acceso";
+import { esMiembroTienda, exigirMiembroEmpresa, exigirMiembroTienda } from "./acceso";
 import { leerTodas, trozos } from "./paginar";
 import { leerPorIds } from "./leer-por-ids";
 import { generarFacturaPDF, type FacturaPDFData } from "@/lib/pdf-factura";
@@ -28,6 +28,7 @@ import {
   type DevolucionParaDocumento,
 } from "@/dominio/factura-desde-pedido";
 import { diaEnEspana, fechaFacturaElegida } from "@/dominio/fecha-documento";
+import { fechaDeEdicion } from "@/dominio/editar-factura";
 import {
   diaDelPedido,
   ordenarPedidos,
@@ -1346,6 +1347,82 @@ export const anularFactura = createServerFn({ method: "POST" })
       _motivo: data.motivo,
     });
     return { ...r, pdf_guardado: await guardarPdfTrasEmitir(context.userId, r.id) };
+  });
+
+/**
+ * Edita una factura o ticket de tienda ya emitido (decisión de Javier,
+ * 7-12-2026: los documentos del CRM son el resumen para la gestoría y un error
+ * se corrige en el propio documento). Cambian el cliente, las líneas (los
+ * totales los recalcula la base), la fecha, el método de pago y las notas;
+ * nunca el número ni la serie. Qué se puede editar lo decide la base, en
+ * factura_editar().
+ *
+ * El PDF se rehace en el acto, con otro nombre: el pedido y la lista abren ya
+ * el nuevo. Si rehacerlo falla, la factura queda sin PDF guardado y se rehace
+ * la próxima vez que se abra; el viejo se borra antes, para que nadie lo vea.
+ */
+export const editarFactura = createServerFn({ method: "POST" })
+  .middleware([exigeEscribir])
+  .inputValidator((d) =>
+    z
+      .object({
+        factura_id: z.string().uuid(),
+        receptor: z.object({
+          nombre: z.string(),
+          nif: z.string().nullable().optional(),
+          direccion: z.string().nullable().optional(),
+        }),
+        lineas: z.array(lineaSchema).min(1, "Una factura sin líneas no se guarda"),
+        fecha: z.string(),
+        notas: z.string().nullable().optional(),
+        metodo_pago: z.string().max(500).nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    // Con la sesión del usuario: si la RLS no se la deja ver, no existe.
+    const { data: factura } = await tabla(context.supabase, "facturas")
+      .select("id, tienda_id, ejercicio")
+      .eq("id", data.factura_id)
+      .maybeSingle();
+    if (!factura) throw new Error("Factura no encontrada");
+    await exigirMiembroTienda(context.supabase, context.userId, factura.tienda_id);
+    const fecha = fechaDeEdicion(data.fecha, Number(factura.ejercicio), diaEnEspana(new Date()));
+    if (!fecha.ok) throw new Error(fecha.error);
+
+    const { adminComoUsuario } = await import("@/integrations/supabase/client.server");
+    const sb = adminComoUsuario(context.userId);
+    const r = await llamarRpc<{ id: string; referencia: string; pdf_anterior: string | null }>(
+      sb,
+      "factura_editar",
+      {
+        _usuario_id: context.userId,
+        _factura_id: data.factura_id,
+        _receptor: {
+          nombre: data.receptor.nombre,
+          nif: data.receptor.nif ?? "",
+          direccion: data.receptor.direccion ?? "",
+        },
+        _lineas: data.lineas,
+        _fecha: fecha.fecha,
+        _notas: data.notas ?? null,
+        _metodo_pago: data.metodo_pago ?? null,
+      },
+    );
+
+    // El PDF viejo, fuera antes de nada: con la ruta vacía, abrir la factura
+    // buscaría el de la ruta fija.
+    const fija = rutaPdfTienda(factura.tienda_id, factura.id);
+    const viejos = [...new Set([rutaPdfGuardada(r.pdf_anterior, fija), fija])];
+    await sb.storage.from("facturas").remove(viejos);
+    let pdf_guardado = true;
+    try {
+      await guardarPdfTienda(sb, factura.id, context.userId, true);
+    } catch (e) {
+      console.error("PDF de la factura editada", factura.id, e);
+      pdf_guardado = false;
+    }
+    return { ok: true as const, referencia: r.referencia, pdf_guardado };
   });
 
 /** Por dónde va cada serie: para saber qué factura es la última y se puede borrar. */

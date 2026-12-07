@@ -64,6 +64,14 @@ DTI S.L. está sujeta a Verifactu desde el **1 de enero de 2027**. No son negoci
   ni concilia nada. Así la numeración sigue sin huecos. Ninguna otra se borra.
   A partir del 1 de enero de 2027 (Verifactu) hay que revisar esta excepción: una factura
   enviada a la AEAT no se puede borrar.
+  **Segunda excepción** (decisión de Javier, 7-12-2026): como los documentos del CRM son el
+  resumen para la gestoría y no las facturas que se declaran, una factura o ticket emitido
+  se puede **editar** (cliente, líneas, fecha del mismo ejercicio, método de pago y notas),
+  solo por `factura_editar()` / `factura_textil_editar()`, que nunca cambian número, serie ni
+  tipo, rechazan anuladas, rectificativas, rectificadas y tickets canjeados, y fijan
+  `app.editar_factura` para que los triggers de inmutabilidad dejen pasar ese cambio y ningún
+  otro. El PDF se rehace en el acto. Si el CRM pasa a declarar (Verifactu), esta excepción
+  desaparece.
 - **La numeración es correlativa por serie y sin huecos.** Se asigna dentro de una transacción
   con bloqueo (`SELECT ... FOR UPDATE`). Nunca en el cliente, nunca en paralelo.
 - La factura congela _snapshots_ de emisor, receptor y líneas en JSON.
