@@ -63,6 +63,8 @@ import { cn } from "@/lib/utils";
 import { EtiquetaLineasPedido, EtiquetaUv } from "@/components/EtiquetaLinea";
 import { EtiquetaPideFactura } from "@/components/EtiquetaPideFactura";
 import { EtiquetaRecargo } from "@/components/EtiquetaRecargo";
+import { EtiquetaEnvio } from "@/components/EtiquetaEnvio";
+import { metodosEnvioDe, pasaFiltroEnvio, SIN_METODO_ENVIO } from "@/dominio/metodo-envio";
 import { EtiquetaDevuelto } from "@/components/EtiquetaDevuelto";
 import { diaDelPedido, ordenarPedidos } from "@/dominio/dia-pedido";
 import { HORA_CORTE_POR_DEFECTO } from "@/dominio/realizado";
@@ -186,6 +188,8 @@ export type PedidoFila = {
   direccion_envio: Direccion | null;
   origen: string | null;
   metodo_pago: string | null;
+  /** «Envío 24h», «Urgente 14h»… (20261207100000). Falta sin la migración. */
+  metodo_envio?: string | null;
   envio: number;
   items: {
     id: string;
@@ -237,6 +241,8 @@ const FILTROS_PEDIDOS = {
   linea: "todas",
   /** «Quiero factura» marcado en la web, o recargo de equivalencia. */
   factura: "todos",
+  /** El método de envío de la web, o SIN_METODO_ENVIO. */
+  envio: "todos",
 };
 
 /**
@@ -450,6 +456,9 @@ export function PedidosTable({ tiendaId }: { tiendaId?: string }) {
     [mutarEstado],
   );
 
+  // Los métodos de envío que traen los pedidos del periodo: las opciones del filtro.
+  const metodosEnvio = useMemo(() => metodosEnvioDe(pedidos), [pedidos]);
+
   const filtrados = useMemo(() => {
     const q = f.q.trim().toLowerCase();
     return pedidos.filter((p) => {
@@ -461,6 +470,7 @@ export function PedidosTable({ tiendaId }: { tiendaId?: string }) {
       if (f.linea === "dtf" && lineasDelPedido(p) === "uv") return false;
       if (f.factura === "pide" && !p.necesita_factura) return false;
       if (f.factura === "recargo" && !p.recargo_equivalencia) return false;
+      if (!pasaFiltroEnvio(p.metodo_envio, f.envio)) return false;
       if (f.cobro !== "todos") {
         // «Pendiente» incluye lo cobrado en parte: es lo que falta por cobrar.
         const e = cobroDe(p).estado;
@@ -475,7 +485,7 @@ export function PedidosTable({ tiendaId }: { tiendaId?: string }) {
         p.numero.toLowerCase().includes(q)
       );
     });
-  }, [pedidos, f.q, f.origen, f.linea, f.cobro, f.factura, estadoFiltro]);
+  }, [pedidos, f.q, f.origen, f.linea, f.cobro, f.factura, f.envio, estadoFiltro]);
 
   // «Facturar»: los pedidos de lo que se está viendo sin ticket ni factura, del
   // más antiguo al más nuevo. Como mucho 500 de una vez.
@@ -529,6 +539,7 @@ export function PedidosTable({ tiendaId }: { tiendaId?: string }) {
         "Origen",
         "Línea",
         "Pago",
+        "Envío",
         "Total",
         "Cobrado",
         "Pendiente",
@@ -545,6 +556,7 @@ export function PedidosTable({ tiendaId }: { tiendaId?: string }) {
           p.origen ?? "",
           ETIQUETA_LINEAS[lineasDelPedido(p)],
           p.metodo_pago ?? "",
+          p.metodo_envio ?? "",
           p.total,
           cobro.cobrado,
           cobro.pendiente,
@@ -700,6 +712,25 @@ export function PedidosTable({ tiendaId }: { tiendaId?: string }) {
               <SelectItem value="recargo">Con R.E</SelectItem>
             </SelectContent>
           </Select>
+          {metodosEnvio.length > 0 && (
+            <Select value={f.envio} onValueChange={(envio) => cambiar({ envio })}>
+              <SelectTrigger
+                className="w-[170px] max-md:w-[calc(50%-0.25rem)]"
+                aria-label="Método de envío"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Cualquier envío</SelectItem>
+                {metodosEnvio.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+                <SelectItem value={SIN_METODO_ENVIO}>Sin método de envío</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
           <Select value={f.origen} onValueChange={(origen) => cambiar({ origen })}>
             <SelectTrigger className="w-[150px] max-md:w-[calc(50%-0.25rem)]" aria-label="Origen">
               <SelectValue />
@@ -1450,6 +1481,7 @@ const FilaPedido = memo(function FilaPedido({
               {pedido.metodo_pago}
             </div>
           )}
+          <EtiquetaEnvio metodo={pedido.metodo_envio} className="mt-0.5 leading-5" />
         </TableCell>
         <TableCell className="text-right tabular-nums">
           {onCobros ? eur(cobro.cobrado) : "—"}
@@ -1576,6 +1608,7 @@ const TarjetaPedido = memo(function TarjetaPedido({
           <EtiquetaPrimerPedido origen="tienda" id={pedido.id} resumen={primerPedido} />
           {pedido.necesita_factura && <EtiquetaPideFactura className="shrink-0 leading-5" />}
           {pedido.recargo_equivalencia && <EtiquetaRecargo className="shrink-0 leading-5" />}
+          <EtiquetaEnvio metodo={pedido.metodo_envio} className="shrink-0 leading-5" />
           <EtiquetaDevuelto devoluciones={pedido.devoluciones} className="shrink-0 leading-5" />
           <SelectorEstado estado={pedido.estado} onEstadoChange={onEstadoChange} />
           <RealizadoEn tabla="pedidos" pedido={pedido} />
@@ -1776,6 +1809,9 @@ function DetallePedido({ pedido }: { pedido: PedidoFila }) {
         <div>
           <span className="text-muted-foreground">Envío (sin IVA):</span>{" "}
           <span className="font-medium">{eur(desglose.envio)}</span>
+          {pedido.metodo_envio && (
+            <span className="text-muted-foreground"> · {pedido.metodo_envio}</span>
+          )}
         </div>
         <div>
           <span className="text-muted-foreground">IVA:</span>{" "}

@@ -36,6 +36,19 @@ export interface Novedad {
 /** Lo más nuevo arriba. Cada PR añade la suya al principio. */
 export const NOVEDADES: Novedad[] = [
   {
+    id: "2026-12-07-metodo-envio",
+    fecha: "2026-12-07",
+    tipo: "nuevo",
+    titulo: "Método de envío en cada pedido",
+    resumen: "Cada pedido de la web dice qué envío eligió el cliente: «Envío 24h», «Urgente 14h»…",
+    puntos: [
+      "Se ve en la lista y en el detalle del pedido; el urgente, destacado en azul.",
+      "Nuevo filtro por método de envío en Pedidos.",
+      "Para los pedidos antiguos: Ajustes de la tienda, «Recuperar método de envío».",
+    ],
+    enlace: { ruta: "/panel/pedidos", texto: "Ver pedidos" },
+  },
+  {
     id: "2026-11-30-fecha-factura-editable",
     fecha: "2026-11-30",
     tipo: "mejora",

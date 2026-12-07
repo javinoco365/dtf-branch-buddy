@@ -13,6 +13,7 @@ import {
   pedidosDesaparecidos,
   totalReembolsado,
   filasDevolucionWoo,
+  metodoEnvioWoo,
 } from "./sync-woo";
 
 describe("idsVistosWoo", () => {
@@ -403,5 +404,31 @@ describe("filasDevolucionWoo", () => {
     );
     expect(filas).toHaveLength(1);
     expect(filas[0].fecha).toBeUndefined();
+  });
+});
+
+describe("metodoEnvioWoo", () => {
+  it("da el título del método de envío tal como está en la tienda", () => {
+    expect(
+      metodoEnvioWoo({ shipping_lines: [{ method_id: "flat_rate", method_title: "Urgente 14h" }] }),
+    ).toBe("Urgente 14h");
+  });
+
+  it("junta varias líneas de envío sin repetir", () => {
+    expect(
+      metodoEnvioWoo({
+        shipping_lines: [
+          { method_title: " Envío 24h " },
+          { method_title: "Envío 24h" },
+          { method_title: "Urgente 14h" },
+        ],
+      }),
+    ).toBe("Envío 24h + Urgente 14h");
+  });
+
+  it("sin envío, o sin título, no hay método", () => {
+    expect(metodoEnvioWoo({})).toBeNull();
+    expect(metodoEnvioWoo({ shipping_lines: null })).toBeNull();
+    expect(metodoEnvioWoo({ shipping_lines: [{ method_title: "  " }] })).toBeNull();
   });
 });

@@ -38,6 +38,7 @@ import {
   recuperarEnviosWoo,
   recuperarFechasReembolsosWoo,
   recuperarRecargosWoo,
+  recuperarMetodosEnvioWoo,
 } from "@/lib/woocommerce.functions";
 import { eur, fechaHora, metros as fmtMetros, numero, numeroJusto } from "@/lib/format";
 import { seguirConOtraTanda, type ContinuacionWoo } from "@/dominio/cursor-woo";
@@ -331,6 +332,7 @@ function Ajustes() {
           <DiagnosticoLineas tiendaId={tiendaId} />
 
           {escribir && <RecuperarRecargos tiendaId={tiendaId} />}
+          {escribir && <RecuperarMetodosEnvio tiendaId={tiendaId} />}
           {escribir && <RecuperarEnvios tiendaId={tiendaId} />}
           {escribir && <RecuperarFechasReembolsos tiendaId={tiendaId} />}
 
@@ -1306,6 +1308,70 @@ function RecuperarRecargos({ tiendaId }: { tiendaId: string }) {
         {progreso && progreso.conRecargo.length > 0 && (
           <p className="text-xs text-muted-foreground">Con R.E: {progreso.conRecargo.join(", ")}</p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * El método de envío («Envío 24h», «Urgente 14h»…) de los pedidos
+ * sincronizados antes de que se guardara. Se pide a WooCommerce de cien en
+ * cien hasta acabar; repetirlo no cambia nada.
+ */
+function RecuperarMetodosEnvio({ tiendaId }: { tiendaId: string }) {
+  const qc = useQueryClient();
+  const recuperar = useServerFn(recuperarMetodosEnvioWoo);
+  const [progreso, setProgreso] = useState<{ revisados: number; actualizados: number } | null>(
+    null,
+  );
+  const [trabajando, setTrabajando] = useState(false);
+
+  async function lanzar() {
+    setTrabajando(true);
+    let revisados = 0;
+    let actualizados = 0;
+    let desde = 0;
+    setProgreso({ revisados, actualizados });
+    try {
+      for (;;) {
+        const r = await recuperar({ data: { tienda_id: tiendaId, desde } });
+        revisados += r.revisados;
+        actualizados += r.actualizados;
+        setProgreso({ revisados, actualizados });
+        if (r.siguiente === null) break;
+        desde = r.siguiente;
+      }
+      toast.success(`Método de envío recuperado en ${actualizados} pedido(s)`);
+    } catch (e) {
+      avisarError(e, "No se ha podido consultar WooCommerce");
+    } finally {
+      // También si se cortó a medias: lo ya recuperado tiene que verse.
+      void invalidarTrasGuardar(qc);
+      setTrabajando(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Método de envío de los pedidos antiguos</CardTitle>
+        <CardDescription>
+          Revisa en WooCommerce todos los pedidos de esta tienda y apunta en cada uno el método de
+          envío que eligió el cliente («Envío 24h», «Urgente 14h»…). Los pedidos nuevos ya llegan
+          con él. No toca importes ni facturas; repetirlo no cambia nada.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={lanzar} disabled={trabajando}>
+            {trabajando ? "Revisando…" : "Recuperar método de envío"}
+          </Button>
+          {progreso && (
+            <span className="text-sm text-muted-foreground">
+              {progreso.revisados} pedido(s) revisados · {progreso.actualizados} actualizados
+            </span>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
