@@ -22,7 +22,9 @@ import {
   type PedidoResumen,
 } from "./kpis";
 import { resumenCobros } from "./cobros";
-import { diaDelPedido } from "./dia-pedido";
+import { diaDelPedido, momentoDelPedido } from "./dia-pedido";
+import { claveCliente, diaDeLaSemana, ordenPorCliente } from "./cliente-contacto";
+import { nombreProvincia } from "./provincias-es";
 import { redondear } from "./importes";
 import { esEstimado } from "./metros-woo";
 import { documentoVigente } from "./tickets";
@@ -41,12 +43,25 @@ export type PedidoExport = PedidoResumen & {
   numero?: string | null;
   cliente_id?: string | null;
   cliente_nombre?: string | null;
+  cliente_email?: string | null;
+  cliente_telefono?: string | null;
+  direccion_envio?: DireccionExport | null;
+  direccion_facturacion?: DireccionExport | null;
+  metodo_envio?: string | null;
   estado_pago?: string | null;
   estado_produccion?: string | null;
   estado_envio?: string | null;
   metodo_pago?: string | null;
   cancelado_en?: string | null;
   motivo_cancelacion?: string | null;
+};
+
+/** Lo que se usa de una dirección del pedido (pedidos.direccion_*). */
+export type DireccionExport = {
+  codigo_postal?: string | null;
+  provincia?: string | null;
+  ciudad?: string | null;
+  pais?: string | null;
 };
 
 export type LineaExport = {
@@ -98,6 +113,30 @@ export type AjustesExport = {
   de_fabrica: boolean;
 };
 
+/** La hora (hh:mm) del momento del pedido; null si solo se sabe el día. */
+function horaDe(p: PedidoExport, momento: string | undefined): string | null {
+  const texto = String(p.fecha_pedido ?? "").trim();
+  if (!momento || texto.length <= 10) return null;
+  return momento.slice(11, 16);
+}
+
+/** Adónde se envió: la dirección de envío o, si no hay, la de facturación. */
+function envioA(p: PedidoExport) {
+  const d =
+    p.direccion_envio && Object.values(p.direccion_envio).some(Boolean)
+      ? p.direccion_envio
+      : (p.direccion_facturacion ?? null);
+  const limpio = (v: string | null | undefined) => (v ?? "").trim() || null;
+  const provincia = limpio(d?.provincia);
+  return {
+    codigo_postal: limpio(d?.codigo_postal),
+    ciudad: limpio(d?.ciudad),
+    provincia: provincia ? nombreProvincia(provincia) : null,
+    pais: limpio(d?.pais),
+    metodo: limpio(p.metodo_envio),
+  };
+}
+
 /** Lo que el fichero explica de sí mismo. Se lee antes que los datos. */
 export const LEEME_ANALISIS = {
   proposito:
@@ -122,6 +161,11 @@ export const LEEME_ANALISIS = {
       "Lo que eligió el cliente en un pedido manual; en los web suele venir vacío. El medio real de cada cobro está en cobros.lista[].metodo.",
     base: "Base imponible del pedido, con el envío dentro. base + iva = total (si no, ver `descuadre`).",
     envio: "Envío cobrado al cliente, sin IVA. Va dentro de la base, no de la bruta.",
+    hora: "Hora del pedido (hh:mm) en el reloj de España: en los web, la de la web; en los manuales, la de alta en el CRM (que puede no ser la hora en que el cliente lo pidió). null si solo se sabe el día. `dia_semana` es el de `fecha`.",
+    cliente:
+      "id y nombre del cliente; email y telefono, los del pedido. `clave` reconoce al mismo cliente entre pedidos sin depender del nombre: 'email:' + el correo en minúsculas o, si no hay correo, 'tel:' + el teléfono solo con cifras y sin +34. `pedido_n` es el número de pedido de ese cliente (1 = su primer pedido) contando, por orden de fecha y hora, solo los pedidos no cancelados de este fichero; `nuevo` = pedido_n es 1. Con filtro de tienda, cuenta solo esa tienda; un cliente con pedidos anteriores en otra tienda sale como nuevo. null en los cancelados y en los que no traen ni correo ni teléfono.",
+    envio_a:
+      "Adónde se envió: código postal, ciudad, provincia (nombre completo) y país de la dirección de envío; si el pedido no tiene, los de la de facturación. `metodo` es el método de envío elegido en la web («Envío 24h», «Urgente 14h»…), null si no lleva o no se ha recuperado.",
     bruta:
       "Lo vendido sin IVA y sin envío (base − envío), sin descontar devoluciones. Incluye lo que no va en metros (camisetas, diseños…) si el pedido lo lleva.",
     iva: "IVA repercutido del pedido.",
@@ -181,7 +225,7 @@ export const LEEME_ANALISIS = {
   reglas: [
     "Los pedidos cancelados no cuentan en ventas, metros, costes ni pendiente: van aparte (cancelados, importe_cancelados, devuelto_cancelados, cobrado_cancelados).",
     "Los importes y costes de cada pedido son los que se guardaron con él; no se recalculan con los precios de hoy. Excepción: cada sincronización vuelve a escribir los pedidos web que han cambiado en WooCommerce desde la anterior, y sus metros estimados se recalculan con el precio por metro de Ajustes de ese momento.",
-    "No hay datos de contacto de los clientes (ni email, ni teléfono, ni dirección): solo su id y su nombre.",
+    "Datos de contacto: cliente.email y cliente.telefono son los que trajo el pedido (los de la web, en los web), en claro. No lleva la dirección completa, solo envio_a (código postal, ciudad, provincia y país).",
   ],
   diferencias_con_las_pantallas: [
     "Las cifras usan las reglas de las pantallas (Dashboard, Facturación, Gerencia) y coinciden con ellas salvo céntimos: aquí se redondea cada pedido y se suma; allí se suma y se redondea.",
@@ -245,6 +289,18 @@ export function construirExportAnalisis(d: {
 
   // El día del pedido, el de su ticket y el de las pantallas (ver dia-pedido.ts).
   const fechaDe = (p: PedidoExport) => diaDelPedido(p);
+
+  // El orden de cada pedido entre los de su cliente, por fecha y hora reales.
+  const claveDe = (p: PedidoExport) => claveCliente(p.cliente_email, p.cliente_telefono);
+  const porMomento = [...d.pedidos]
+    .map((p) => ({ p, momento: momentoDelPedido(p) }))
+    .sort((a, b) => a.momento.localeCompare(b.momento) || a.p.id.localeCompare(b.p.id));
+  const ordenCliente = ordenPorCliente(
+    porMomento.map((x) => x.p),
+    claveDe,
+    (p) => p.estado !== ESTADO_CANCELADO,
+  );
+  const momentoDe = new Map(porMomento.map((x) => [x.p, x.momento]));
 
   const pedidos = [...d.pedidos]
     .map((p) => ({ p, fecha: fechaDe(p) }))
@@ -358,6 +414,8 @@ export function construirExportAnalisis(d: {
         numero: p.numero ?? "",
         tienda: tiendaDe(p.tienda_id),
         fecha,
+        hora: horaDe(p, momentoDe.get(p)),
+        dia_semana: diaDeLaSemana(fecha),
         origen: p.origen ?? "",
         estado: p.estado,
         estado_pago: p.estado_pago ?? null,
@@ -367,7 +425,16 @@ export function construirExportAnalisis(d: {
         cancelado_en: p.cancelado_en ?? null,
         motivo_cancelacion: p.motivo_cancelacion ?? null,
         web_sin_pagar: web && p.estado === "pendiente",
-        cliente: { id: p.cliente_id ?? null, nombre: p.cliente_nombre ?? null },
+        cliente: {
+          id: p.cliente_id ?? null,
+          nombre: p.cliente_nombre ?? null,
+          email: p.cliente_email?.trim() || null,
+          telefono: p.cliente_telefono?.trim() || null,
+          clave: claveDe(p),
+          pedido_n: ordenCliente.get(p) ?? null,
+          nuevo: ordenCliente.get(p) == null ? null : ordenCliente.get(p) === 1,
+        },
+        envio_a: envioA(p),
         metodo_pago: p.metodo_pago ?? null,
         importes: {
           base,

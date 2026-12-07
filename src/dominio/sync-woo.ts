@@ -408,3 +408,25 @@ export function recargoPedidoWoo(o: { tax_lines?: readonly ImpuestoPedidoWoo[] |
     .reduce((s, t) => s + (Number(t.tax_total) || 0) + (Number(t.shipping_tax_total) || 0), 0);
   return Math.round(total * 100) / 100;
 }
+
+/** Una línea de envío de un pedido de WooCommerce (`shipping_lines`). */
+export type EnvioPedidoWoo = {
+  method_title?: string | null;
+  method_id?: string | null;
+};
+
+/**
+ * El método de envío que eligió el cliente, con el título que tenía en la
+ * tienda ese día («Envío 24h», «Urgente 14h»…). Si el pedido lleva varias
+ * líneas de envío, van todas, separadas por « + ». `null` si no lleva ninguna
+ * con título: un pedido sin envío no tiene método.
+ */
+export function metodoEnvioWoo(o: {
+  shipping_lines?: readonly EnvioPedidoWoo[] | null;
+}): string | null {
+  const lineas = Array.isArray(o.shipping_lines) ? o.shipping_lines : [];
+  const titulos = lineas
+    .map((l) => String(l?.method_title ?? "").trim())
+    .filter((t, i, todos) => t !== "" && todos.indexOf(t) === i);
+  return titulos.length ? titulos.join(" + ") : null;
+}

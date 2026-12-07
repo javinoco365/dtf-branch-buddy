@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { exigeAdmin, exigeBorrar, exigeEscribir } from "./permisos-middleware";
 import { emitirConMetodoPago, faltaLaColumna, faltaLaTabla, llamarRpc, tabla } from "./rpc";
-import { esAdminActivo, exigirFilas } from "./acceso";
+import { esAdminActivo, exigirFilas, exigirMiembroEmpresa } from "./acceso";
 import { CACHE_PDF, rutaPdfGuardada, rutaPdfTextil, rutaPdfVersion } from "./rutas-pdf";
 import { leerTodas } from "./paginar";
 import { escanerAplicado } from "./escaner-textil";
@@ -54,6 +54,7 @@ import {
   fechaFacturaElegida,
 } from "@/dominio/fecha-documento";
 import { resolverIdentidad } from "@/dominio/plantilla-presupuesto";
+import { fechaDeEdicion } from "@/dominio/editar-factura";
 import { normalizarEan } from "@/dominio/normalizar-textil";
 import { costeAlReescribir } from "@/dominio/stock-textil";
 import type { ProductoTextil } from "@/dominio/tipos-textil";
@@ -1777,6 +1778,84 @@ export const emitirDocumentoTextil = createServerFn({ method: "POST" })
       fecha,
       pdf_guardado: await guardarPdfTextilTrasEmitir(context.userId, r.id),
     };
+  });
+
+/**
+ * Edita una factura o ticket textil ya emitido: el mismo criterio que
+ * editarFactura en facturas.functions.ts (decisión de Javier, 7-12-2026). Qué
+ * se puede editar lo decide la base, en factura_textil_editar(); el número y
+ * la serie no cambian nunca. El PDF se rehace en el acto, con otro nombre.
+ */
+export const editarFacturaTextil = createServerFn({ method: "POST" })
+  .middleware([exigeEscribir])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        factura_id: z.string().uuid(),
+        receptor: z.object({
+          nombre: z.string(),
+          nif: z.string().nullable().optional(),
+          direccion: z.string().nullable().optional(),
+        }),
+        lineas: z
+          .array(
+            z.object({
+              descripcion: z.string().trim().min(1, "Cada línea necesita descripción"),
+              cantidad: z.number().refine((n) => n !== 0, "La cantidad no puede ser 0"),
+              unidad: z.string().default("ud"),
+              precio_unitario: z.number(),
+              iva_rate: z.number().min(0).max(100),
+            }),
+          )
+          .min(1, "Una factura sin líneas no se guarda"),
+        fecha: z.string(),
+        notas: z.string().nullable().optional(),
+        metodo_pago: z.string().max(500).nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: factura } = await tabla(context.supabase, "textil_facturas")
+      .select("id, empresa_id, ejercicio")
+      .eq("id", data.factura_id)
+      .maybeSingle();
+    if (!factura) throw new Error("Factura no encontrada");
+    await exigirMiembroEmpresa(context.supabase, context.userId, factura.empresa_id);
+    const fecha = fechaDeEdicion(data.fecha, Number(factura.ejercicio), diaEnEspana(new Date()));
+    if (!fecha.ok) throw new Error(fecha.error);
+
+    const { adminComoUsuario } = await import("@/integrations/supabase/client.server");
+    const sb = adminComoUsuario(context.userId);
+    const r = await llamarRpc<{ id: string; referencia: string; pdf_anterior: string | null }>(
+      sb,
+      "factura_textil_editar",
+      {
+        _usuario_id: context.userId,
+        _factura_id: data.factura_id,
+        _receptor: {
+          nombre: data.receptor.nombre,
+          nif: data.receptor.nif ?? "",
+          direccion: data.receptor.direccion ?? "",
+        },
+        _lineas: data.lineas,
+        _fecha: fecha.fecha,
+        _notas: data.notas ?? null,
+        _metodo_pago: data.metodo_pago ?? null,
+      },
+    );
+
+    const fija = rutaPdfTextil(factura.id);
+    await sb.storage
+      .from("facturas")
+      .remove([...new Set([rutaPdfGuardada(r.pdf_anterior, fija), fija])]);
+    let pdf_guardado = true;
+    try {
+      await guardarPdfTextil(sb, factura.id, context.userId, true);
+    } catch (e) {
+      console.error("PDF de la factura textil editada", factura.id, e);
+      pdf_guardado = false;
+    }
+    return { ok: true as const, referencia: r.referencia, pdf_guardado };
   });
 
 // ============ CANJE Y ANULACIÓN DE TICKETS ============

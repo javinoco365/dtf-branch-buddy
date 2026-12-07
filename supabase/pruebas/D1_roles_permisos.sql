@@ -458,7 +458,8 @@ BEGIN
     'banco_desenlazar_como', 'banco_confirmar', 'banco_marcar_traspaso', 'banco_desmarcar_traspaso',
     'textil_compra_registrar', 'textil_pedido_entregar', 'siguiente_numero',
     'plantillas_correo_sembrar', 'factura_borrar_ultima', 'textil_stock_retirar',
-    'smtp_guardar', 'smtp_borrar_tienda', 'tienda_credenciales_guardar'
+    'smtp_guardar', 'smtp_borrar_tienda', 'tienda_credenciales_guardar',
+    'factura_editar', 'factura_textil_editar'
   ] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = v AND pronamespace = 'public'::regnamespace
                      AND prosrc LIKE '%rol_exigir_quien(%') THEN
@@ -627,7 +628,9 @@ SELECT CASE WHEN count(*) = 0
 -- textil_productos_unir(), que también la lleva: su reversión la quita; y
 -- 20261106100000 las envolturas emitir_factura*_con_pago(), lo mismo; y
 -- 20261115100000 socio_cuentas_fijar() y la guardia de socio_cuentas; y
--- 20261119110000 pedido_ajustar_importe().
+-- 20261119110000 pedido_ajustar_importe(); y 20261207110000 factura_editar()
+-- y factura_textil_editar().
+\ir ../reversiones/20261207110000_editar_facturas.sql
 \ir ../reversiones/20261119110000_pedido_ajuste_importe.sql
 \ir ../reversiones/20261115100000_socio_cuentas.sql
 \ir ../reversiones/20261106100000_factura_metodo_pago.sql

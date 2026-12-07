@@ -46,8 +46,17 @@ export function VistaPreviaFactura({
   onLineas,
   onMetodoPago,
   onNotas,
+  referencia,
+  titulo = "FACTURA",
+  notaFecha,
 }: {
   emisor: EmisorVista | null;
+  /** El número de un documento ya emitido (al editarlo). Sin él, «se asigna al emitir». */
+  referencia?: string;
+  /** El título de la hoja: FACTURA, o TICKET al editar uno. */
+  titulo?: string;
+  /** Lo que se dice bajo la fecha, si no es la comparación con la del pedido. */
+  notaFecha?: string;
   /** La fecha de la factura, 'yyyy-mm-dd'. Empieza con la del pedido. */
   fecha: string;
   /** La del pedido: la que sale si no se cambia. */
@@ -91,9 +100,14 @@ export function VistaPreviaFactura({
           <p className="pt-1 text-[11px] text-neutral-400">Datos de Ajustes › Empresa</p>
         </div>
         <div className="space-y-0.5 sm:text-right">
-          <p className="text-lg font-bold tracking-wide">FACTURA</p>
+          <p className="text-lg font-bold tracking-wide">{titulo}</p>
           <p className="text-neutral-600">
-            Nº <span className="italic">se asigna al emitir</span>
+            Nº{" "}
+            {referencia ? (
+              <span className="font-mono font-medium text-neutral-900">{referencia}</span>
+            ) : (
+              <span className="italic">se asigna al emitir</span>
+            )}
           </p>
           <label className="flex items-center gap-2 text-neutral-600 sm:justify-end">
             Fecha:
@@ -107,9 +121,10 @@ export function VistaPreviaFactura({
             />
           </label>
           <p className="text-[11px] text-neutral-400">
-            {fecha === fechaPedido
-              ? "La del pedido; puedes cambiarla"
-              : `El pedido es del ${diaLegible(fechaPedido)}`}
+            {notaFecha ??
+              (fecha === fechaPedido
+                ? "La del pedido; puedes cambiarla"
+                : `El pedido es del ${diaLegible(fechaPedido)}`)}
           </p>
         </div>
       </div>

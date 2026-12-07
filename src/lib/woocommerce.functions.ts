@@ -28,6 +28,8 @@ import {
   pidioFacturaWoo,
   pidioRecargoWoo,
   recargoPedidoWoo,
+  metodoEnvioWoo,
+  type EnvioPedidoWoo,
   nifsDeClientes,
   estadoPagoPorDevolucion,
   fechaMasAntigua,
@@ -785,6 +787,9 @@ async function guardarPedidosWoo(
       // Cómo pagó («Pago con tarjeta (Redsys)», «Bizum»…): la conciliación lo
       // usa para saber qué ventas puede traer una remesa de TPV o un Bizum.
       metodo_pago: o.payment_method_title || o.payment_method || null,
+      // El método de envío elegido («Envío 24h», «Urgente 14h»…), con el
+      // título de ese día. Se reescribe en cada sincronización.
+      metodo_envio: metodoEnvioWoo(o),
     };
   });
 
@@ -817,6 +822,7 @@ async function guardarPedidosWoo(
   // Sin la del recargo de equivalencia (20261120100000) o la de su importe
   // (20261121100000), igual. recargo_equivalencia va antes que recargo: el
   // mensaje de la primera también contiene «recargo».
+  // Sin la del método de envío (20261207100000), igual con metodo_envio.
   const opcionales = [
     "realizado_en",
     "cliente_nif",
@@ -826,6 +832,7 @@ async function guardarPedidosWoo(
     "necesita_factura",
     "recargo_equivalencia",
     "recargo",
+    "metodo_envio",
   ];
   let filasAGuardar: Record<string, unknown>[] = filasPedidos;
   for (let intento = 0; intento < opcionales.length && res.error; intento++) {
@@ -1840,6 +1847,96 @@ export const recuperarRecargosWoo = createServerFn({ method: "POST" })
       revisados: pedidos.length,
       actualizados,
       con_recargo: conRecargo,
+      siguiente: pedidos.length === 100 ? pedidos[pedidos.length - 1].woo_order_id : null,
+    };
+  });
+
+/**
+ * Recupera el método de envío («Envío 24h», «Urgente 14h»…) de los pedidos de
+ * WooCommerce sincronizados antes de que se guardara (7-12-2026). La
+ * sincronización ya lo pone cuando vuelve a traer un pedido, pero un pedido
+ * que no cambia en la web no vuelve.
+ *
+ * Pide a WooCommerce solo las líneas de envío (`shipping_lines`) de cien
+ * pedidos cada vez; la pantalla la repite con `desde` hasta que `siguiente`
+ * vuelve nulo. Solo escribe donde cambia algo y pone lo que dice WooCommerce:
+ * repetirlo no estropea nada. No toca importes ni documentos.
+ */
+export const recuperarMetodosEnvioWoo = createServerFn({ method: "POST" })
+  .middleware([exigeEscribir])
+  .inputValidator((d) =>
+    z
+      .object({
+        tienda_id: z.string().uuid(),
+        /** El último woo_order_id revisado: se sigue a partir de ahí. */
+        desde: z.number().int().nonnegative().default(0),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    // De la tienda o administrador, con la sesión del usuario.
+    await exigirMiembroTienda(context.supabase, context.userId, data.tienda_id);
+    const { adminComoUsuario } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = adminComoUsuario(context.userId);
+
+    const { data: tienda } = await supabaseAdmin
+      .from("tiendas")
+      .select("woo_url")
+      .eq("id", data.tienda_id)
+      .maybeSingle();
+    if (!tienda?.woo_url) throw new Error("Esta tienda no tiene URL de WooCommerce");
+    const creds = await leerCredencialesWoo(supabaseAdmin, data.tienda_id);
+    if (!creds) throw new Error("Esta tienda no tiene credenciales de WooCommerce guardadas");
+
+    const { data: filas, error } = await tabla(supabaseAdmin, "pedidos")
+      .select("id, woo_order_id, metodo_envio")
+      .eq("tienda_id", data.tienda_id)
+      .not("woo_order_id", "is", null)
+      .gt("woo_order_id", data.desde)
+      .order("woo_order_id")
+      .limit(100);
+    if (error) {
+      throw new Error(
+        /metodo_envio/.test(error.message)
+          ? "Falta aplicar la migración del método de envío en la base de datos"
+          : error.message,
+      );
+    }
+    const pedidos = (filas ?? []) as {
+      id: string;
+      woo_order_id: number;
+      metodo_envio: string | null;
+    }[];
+    if (pedidos.length === 0) return { revisados: 0, actualizados: 0, siguiente: null };
+
+    const base = tienda.woo_url.replace(/\/$/, "");
+    const ids = pedidos.map((p) => p.woo_order_id).join(",");
+    const r = await fetch(
+      `${base}/wp-json/wc/v3/orders?include=${ids}&per_page=100&status=any&_fields=id,shipping_lines`,
+      { headers: { Authorization: autorizacionWoo(creds), Accept: "application/json" } },
+    );
+    if (!r.ok) throw new Error(`WooCommerce respondió ${r.status}`);
+    const ordenes = (await r.json()) as {
+      id: number;
+      shipping_lines?: EnvioPedidoWoo[] | null;
+    }[];
+    const metodoDe = new Map(ordenes.map((o) => [Number(o.id), metodoEnvioWoo(o)]));
+
+    let actualizados = 0;
+    for (const p of pedidos) {
+      // Un pedido que ya no está en WooCommerce se deja como está.
+      if (!metodoDe.has(Number(p.woo_order_id))) continue;
+      const metodo = metodoDe.get(Number(p.woo_order_id)) ?? null;
+      if ((p.metodo_envio ?? null) === metodo) continue;
+      const { error: uErr } = await tabla(supabaseAdmin, "pedidos")
+        .update({ metodo_envio: metodo })
+        .eq("id", p.id);
+      if (uErr) throw new Error(uErr.message);
+      actualizados++;
+    }
+    return {
+      revisados: pedidos.length,
+      actualizados,
       siguiente: pedidos.length === 100 ? pedidos[pedidos.length - 1].woo_order_id : null,
     };
   });

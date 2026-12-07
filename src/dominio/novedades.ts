@@ -36,6 +36,44 @@ export interface Novedad {
 /** Lo más nuevo arriba. Cada PR añade la suya al principio. */
 export const NOVEDADES: Novedad[] = [
   {
+    id: "2026-12-07-editar-facturas",
+    fecha: "2026-12-07",
+    tipo: "nuevo",
+    titulo: "Editar facturas y tickets ya emitidos",
+    resumen: "Si te equivocas en una factura o un ticket, ahora se corrige en el propio documento.",
+    puntos: [
+      "Con el lápiz en Facturas (tiendas y textil): cliente, líneas, fecha, notas.",
+      "El número no cambia. El PDF se rehace al guardar y el pedido abre el nuevo.",
+      "Queda constancia de quién lo cambió y cuándo.",
+    ],
+  },
+  {
+    id: "2026-12-07-exportar-analisis-clientes",
+    fecha: "2026-12-07",
+    tipo: "mejora",
+    titulo: "Más datos en «Exportar para análisis»",
+    resumen: "El fichero para análisis lleva el correo, el teléfono, la hora y el destino.",
+    puntos: [
+      "Reconoce al cliente por correo o teléfono y marca su primer pedido.",
+      "Hora y día de la semana del pedido, en hora de España.",
+      "Código postal, provincia y método de envío de cada pedido.",
+    ],
+    enlace: { ruta: "/panel/pedidos", texto: "Ver pedidos" },
+  },
+  {
+    id: "2026-12-07-metodo-envio",
+    fecha: "2026-12-07",
+    tipo: "nuevo",
+    titulo: "Método de envío en cada pedido",
+    resumen: "Cada pedido de la web dice qué envío eligió el cliente: «Envío 24h», «Urgente 14h»…",
+    puntos: [
+      "Se ve en la lista y en el detalle del pedido; el urgente, destacado en azul.",
+      "Nuevo filtro por método de envío en Pedidos.",
+      "Para los pedidos antiguos: Ajustes de la tienda, «Recuperar método de envío».",
+    ],
+    enlace: { ruta: "/panel/pedidos", texto: "Ver pedidos" },
+  },
+  {
     id: "2026-11-30-fecha-factura-editable",
     fecha: "2026-11-30",
     tipo: "mejora",

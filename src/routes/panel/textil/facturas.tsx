@@ -26,7 +26,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Download, FileCheck2, FileText, Loader2, Trash2, Undo2 } from "lucide-react";
+import { Download, FileCheck2, FileText, Loader2, Pencil, Trash2, Undo2 } from "lucide-react";
+import { EditarDocumentoDialog } from "@/components/documentos/EditarDocumentoDialog";
+import { impedimentoEdicion } from "@/dominio/editar-factura";
 import {
   listTextilFacturas,
   deleteTextilFactura,
@@ -64,6 +66,7 @@ function FacturasPage() {
   const listFn = useServerFn(listTextilFacturas);
   const [borrando, setBorrando] = useState<any>(null);
   const [anulando, setAnulando] = useState<any>(null);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
   const delFn = useServerFn(deleteTextilFactura);
   const {
     data = [],
@@ -380,6 +383,17 @@ function FacturasPage() {
                         </Button>
                       </>
                     )}
+                    {escribir && !impedimentoEdicion(f, data as any[]) && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Editar (se rehace el PDF)"
+                        aria-label="Editar"
+                        onClick={() => setEditandoId(f.id)}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
                     <SiPuede accion="borrar">
                       <Button
                         aria-label="Borrar la factura"
@@ -439,6 +453,12 @@ function FacturasPage() {
           alCanjear={() => qc.invalidateQueries({ queryKey: ["textil-facturas"] })}
         />
       )}
+
+      <EditarDocumentoDialog
+        origen="textil"
+        documentoId={editandoId}
+        onOpenChange={(o) => !o && setEditandoId(null)}
+      />
 
       <ConfirmarRectificativa
         abierto={!!anulando}
