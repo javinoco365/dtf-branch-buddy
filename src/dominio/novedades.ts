@@ -36,6 +36,19 @@ export interface Novedad {
 /** Lo más nuevo arriba. Cada PR añade la suya al principio. */
 export const NOVEDADES: Novedad[] = [
   {
+    id: "2026-12-07-exportar-analisis-clientes",
+    fecha: "2026-12-07",
+    tipo: "mejora",
+    titulo: "Más datos en «Exportar para análisis»",
+    resumen: "El fichero para análisis lleva el correo, el teléfono, la hora y el destino.",
+    puntos: [
+      "Reconoce al cliente por correo o teléfono y marca su primer pedido.",
+      "Hora y día de la semana del pedido, en hora de España.",
+      "Código postal, provincia y método de envío de cada pedido.",
+    ],
+    enlace: { ruta: "/panel/pedidos", texto: "Ver pedidos" },
+  },
+  {
     id: "2026-12-07-metodo-envio",
     fecha: "2026-12-07",
     tipo: "nuevo",

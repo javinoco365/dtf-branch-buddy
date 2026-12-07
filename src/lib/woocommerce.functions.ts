@@ -1874,13 +1874,10 @@ export const recuperarMetodosEnvioWoo = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    // De la tienda o administrador, con la sesión del usuario.
+    await exigirMiembroTienda(context.supabase, context.userId, data.tienda_id);
     const { adminComoUsuario } = await import("@/integrations/supabase/client.server");
     const supabaseAdmin = adminComoUsuario(context.userId);
-
-    // La misma comprobación que la sincronización: de la tienda o administrador.
-    if (!(await esMiembroTienda(supabaseAdmin, context.userId, data.tienda_id))) {
-      throw new Error("Sin acceso a esta tienda");
-    }
 
     const { data: tienda } = await supabaseAdmin
       .from("tiendas")

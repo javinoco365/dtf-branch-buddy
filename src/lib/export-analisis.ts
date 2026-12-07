@@ -158,6 +158,13 @@ export async function exportarPedidosParaAnalisis({
     motivo_cancelacion: p.motivo_cancelacion ?? null,
     cliente_id: p.cliente_id,
     cliente_nombre: p.cliente_nombre,
+    // El contacto del pedido, para reconocer al mismo cliente sin el nombre.
+    cliente_email: p.cliente_email ?? null,
+    cliente_telefono: p.cliente_telefono ?? null,
+    direccion_envio: p.direccion_envio ?? null,
+    direccion_facturacion: p.direccion_facturacion ?? null,
+    // Sin la migración 20261207100000, select("*") no la trae.
+    metodo_envio: p.metodo_envio ?? null,
     metodo_pago: p.metodo_pago,
     subtotal: p.subtotal,
     iva: p.iva,

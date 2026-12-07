@@ -691,3 +691,92 @@ describe("DTF UV en la exportación", () => {
     expect(e.totales).toMatchObject({ metros: 4, metros_uv: 9, venta_uv_neta: 147, coste_uv: 135 });
   });
 });
+
+describe("exportación para análisis: cliente, hora y destino", () => {
+  const p = (x: Partial<PedidoExport> & { id: string }) => pedido(x);
+
+  it("saca email y teléfono en claro y cuenta los pedidos de cada cliente sin el nombre", () => {
+    const e = exportar([
+      p({
+        id: "1",
+        fecha_pedido: "2026-11-27T20:15:00+00:00",
+        cliente_nombre: "Juan",
+        cliente_email: "Juan@Ejemplo.es",
+        cliente_telefono: "+34 600 11 22 33",
+      }),
+      // Mismo correo con otro nombre y otras mayúsculas: el mismo cliente.
+      p({
+        id: "2",
+        fecha_pedido: "2026-11-29T17:05:00+00:00",
+        cliente_nombre: "JUAN PEREZ SL",
+        cliente_email: " juan@ejemplo.ES",
+      }),
+      // Cancelado: no cuenta.
+      p({
+        id: "3",
+        fecha_pedido: "2026-11-28T10:00:00+00:00",
+        estado: "cancelado",
+        cliente_email: "juan@ejemplo.es",
+      }),
+      // Sin correo: lo reconoce el teléfono.
+      p({ id: "4", fecha_pedido: "2026-11-28T09:00:00+00:00", cliente_telefono: "600112244" }),
+      p({ id: "5", fecha_pedido: "2026-11-28T09:30:00+00:00" }),
+    ]);
+    const de = (id: string) => e.pedidos.find((x) => x.id === id)!;
+    expect(de("1").cliente).toMatchObject({
+      email: "Juan@Ejemplo.es",
+      telefono: "+34 600 11 22 33",
+      clave: "email:juan@ejemplo.es",
+      pedido_n: 1,
+      nuevo: true,
+    });
+    expect(de("2").cliente).toMatchObject({ pedido_n: 2, nuevo: false });
+    expect(de("3").cliente).toMatchObject({ pedido_n: null, nuevo: null });
+    expect(de("4").cliente).toMatchObject({ clave: "tel:600112244", pedido_n: 1, nuevo: true });
+    expect(de("5").cliente).toMatchObject({ clave: null, pedido_n: null, nuevo: null });
+  });
+
+  it("la hora de un pedido web es la de la web; la de uno manual, la de España", () => {
+    const e = exportar([
+      // Web: la hora de la web guardada como UTC → 20:15 tal cual.
+      p({ id: "w", fecha_pedido: "2026-11-27T20:15:00+00:00" }),
+      // Manual: instante real; 19:15 UTC en noviembre son las 20:15 en España.
+      p({ id: "m", origen: "manual", fecha_pedido: "2026-11-27T19:15:00+00:00" }),
+      // Solo el día: sin hora.
+      p({ id: "d", fecha_pedido: "2026-11-27" }),
+    ]);
+    const de = (id: string) => e.pedidos.find((x) => x.id === id)!;
+    expect(de("w")).toMatchObject({ hora: "20:15", dia_semana: "viernes" });
+    expect(de("m")).toMatchObject({ hora: "20:15", dia_semana: "viernes" });
+    expect(de("d").hora).toBeNull();
+  });
+
+  it("el destino sale de la dirección de envío, o de la de facturación, con la provincia entera", () => {
+    const e = exportar([
+      p({
+        id: "e",
+        metodo_envio: "Urgente 14h",
+        direccion_envio: { codigo_postal: "36201", ciudad: "Vigo", provincia: "PO", pais: "ES" },
+        direccion_facturacion: { codigo_postal: "28001", provincia: "M" },
+      }),
+      p({
+        id: "f",
+        direccion_envio: null,
+        direccion_facturacion: { codigo_postal: "28001", provincia: "M" },
+      }),
+    ]);
+    const de = (id: string) => e.pedidos.find((x) => x.id === id)!;
+    expect(de("e").envio_a).toEqual({
+      codigo_postal: "36201",
+      ciudad: "Vigo",
+      provincia: "Pontevedra",
+      pais: "ES",
+      metodo: "Urgente 14h",
+    });
+    expect(de("f").envio_a).toMatchObject({
+      codigo_postal: "28001",
+      provincia: "Madrid",
+      metodo: null,
+    });
+  });
+});
