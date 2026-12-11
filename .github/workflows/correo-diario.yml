@@ -1,0 +1,67 @@
+# El cierre del día por correo.
+#
+# Cada noche a las 21:00 (hora de España) llama a /api/correo-diario del
+# panel, que calcula el día hasta las 21:00, añade lo de ayer después de las
+# 21:00 (lo que no salió en el correo anterior) y manda el correo con el PDF.
+# Aquí no se compila ni se instala nada: una sola llamada con curl, unos
+# segundos de ejecución (el repositorio es público: no gasta minutos de pago).
+#
+# LA HORA: GitHub programa en UTC y España cambia de hora dos veces al año.
+# Por eso hay dos programadas, a las 19:01 y a las 20:01 UTC, y solo llama la
+# que cae a las 21 en España (en invierno, la de las 20:01; en verano, la de
+# las 19:01). Las cifras no dependen de la hora de envío: el corte es siempre
+# las 21:00 (CORREO_DIARIO_CORTE en el despliegue).
+#
+# Sin reintentos a propósito: la ruta no sabe si un correo ya salió, y un
+# reintento tras un corte podría mandarlo dos veces. Si falla, el trabajo sale
+# en rojo, GitHub avisa por correo y se relanza a mano.
+#
+# Ojo: en un repositorio público GitHub desactiva las programadas tras 60 días
+# sin ningún cambio en el repositorio (avisa antes por correo). Se reactiva en
+# Actions › Cierre del día › Enable workflow.
+#
+# Hace falta el secreto CORREO_DIARIO_SECRETO en GitHub (Settings › Secrets
+# and variables › Actions), con el mismo valor que en el despliegue. Opcional:
+# la variable CORREO_DIARIO_URL si el panel cambia de dirección.
+
+name: Cierre del día
+
+on:
+  schedule:
+    - cron: "1 19 * * *"
+    - cron: "1 20 * * *"
+  workflow_dispatch:
+    inputs:
+      dia:
+        description: "Día (aaaa-mm-dd). Vacío: hoy."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  enviar:
+    name: Mandar el correo
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Llamar al panel
+        env:
+          SECRETO: ${{ secrets.CORREO_DIARIO_SECRETO }}
+          URL: ${{ vars.CORREO_DIARIO_URL || 'https://panel.ronocadesarrollos.com/api/correo-diario' }}
+          DIA: ${{ inputs.dia }}
+          EVENTO: ${{ github.event_name }}
+        run: |
+          if [ "$EVENTO" = "schedule" ] && [ "$(TZ=Europe/Madrid date +%H)" != "21" ]; then
+            echo "En España son las $(TZ=Europe/Madrid date +%H:%M): esta programada no es la de las 21. No se manda nada."
+            exit 0
+          fi
+          if [ -z "$SECRETO" ]; then
+            echo "Falta el secreto CORREO_DIARIO_SECRETO en GitHub." >&2
+            exit 1
+          fi
+          destino="$URL"
+          if [ -n "$DIA" ]; then destino="$URL?dia=$DIA"; fi
+          curl --fail-with-body --silent --show-error --max-time 120 \
+            -X POST -H "Authorization: Bearer $SECRETO" "$destino"

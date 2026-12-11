@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ClaveRouteImport } from './routes/clave'
 import { Route as PanelRouteRouteImport } from './routes/panel/route'
+import { Route as ApiCorreoDiarioRouteImport } from './routes/api/correo-diario'
 import { Route as PanelIndexRouteImport } from './routes/panel/index'
 import { Route as PanelAgendaRouteImport } from './routes/panel/agenda'
 import { Route as PanelArchivoRouteImport } from './routes/panel/archivo'
@@ -73,6 +74,11 @@ const ClaveRoute = ClaveRouteImport.update({
 const PanelRouteRoute = PanelRouteRouteImport.update({
   id: '/panel',
   path: '/panel',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCorreoDiarioRoute = ApiCorreoDiarioRouteImport.update({
+  id: '/api/correo-diario',
+  path: '/api/correo-diario',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PanelIndexRoute = PanelIndexRouteImport.update({
@@ -299,6 +305,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/clave': typeof ClaveRoute
   '/panel/textil': typeof PanelTextilRouteRouteWithChildren
+  '/api/correo-diario': typeof ApiCorreoDiarioRoute
   '/panel/agenda': typeof PanelAgendaRoute
   '/panel/archivo': typeof PanelArchivoRoute
   '/panel/caja': typeof PanelCajaRoute
@@ -344,6 +351,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/clave': typeof ClaveRoute
+  '/api/correo-diario': typeof ApiCorreoDiarioRoute
   '/panel/agenda': typeof PanelAgendaRoute
   '/panel/archivo': typeof PanelArchivoRoute
   '/panel/caja': typeof PanelCajaRoute
@@ -391,6 +399,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/clave': typeof ClaveRoute
   '/panel/textil': typeof PanelTextilRouteRouteWithChildren
+  '/api/correo-diario': typeof ApiCorreoDiarioRoute
   '/panel/agenda': typeof PanelAgendaRoute
   '/panel/archivo': typeof PanelArchivoRoute
   '/panel/caja': typeof PanelCajaRoute
@@ -440,6 +449,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/clave'
     | '/panel/textil'
+    | '/api/correo-diario'
     | '/panel/agenda'
     | '/panel/archivo'
     | '/panel/caja'
@@ -485,6 +495,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/clave'
+    | '/api/correo-diario'
     | '/panel/agenda'
     | '/panel/archivo'
     | '/panel/caja'
@@ -531,6 +542,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/clave'
     | '/panel/textil'
+    | '/api/correo-diario'
     | '/panel/agenda'
     | '/panel/archivo'
     | '/panel/caja'
@@ -578,6 +590,7 @@ export interface RootRouteChildren {
   PanelRouteRoute: typeof PanelRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ClaveRoute: typeof ClaveRoute
+  ApiCorreoDiarioRoute: typeof ApiCorreoDiarioRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -608,6 +621,13 @@ declare module '@tanstack/react-router' {
       path: '/panel'
       fullPath: '/panel'
       preLoaderRoute: typeof PanelRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/correo-diario': {
+      id: '/api/correo-diario'
+      path: '/api/correo-diario'
+      fullPath: '/api/correo-diario'
+      preLoaderRoute: typeof ApiCorreoDiarioRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/panel/': {
@@ -1019,6 +1039,7 @@ const rootRouteChildren: RootRouteChildren = {
   PanelRouteRoute: PanelRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ClaveRoute: ClaveRoute,
+  ApiCorreoDiarioRoute: ApiCorreoDiarioRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

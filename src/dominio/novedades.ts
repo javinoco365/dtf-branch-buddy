@@ -36,6 +36,19 @@ export interface Novedad {
 /** Lo más nuevo arriba. Cada PR añade la suya al principio. */
 export const NOVEDADES: Novedad[] = [
   {
+    id: "2026-12-11-cierre-diario-por-correo",
+    fecha: "2026-12-11",
+    tipo: "nuevo",
+    titulo: "El cierre del día, por correo",
+    resumen:
+      "Cada noche a las 21:00 llega un correo con cómo ha ido el día y un PDF con el detalle.",
+    puntos: [
+      "Pedidos entrados y sacados, cobrado, pagado y de qué tienda viene.",
+      "Arriba, lo de ayer que llegó tarde, y la comparación con hace una semana.",
+      "El PDF adjunto trae el detalle por tienda, por tipo de producto, cobros y pagos.",
+    ],
+  },
+  {
     id: "2026-12-07-editar-facturas",
     fecha: "2026-12-07",
     tipo: "nuevo",
