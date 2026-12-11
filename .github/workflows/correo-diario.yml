@@ -57,6 +57,9 @@ jobs:
             echo "En España son las $(TZ=Europe/Madrid date +%H:%M): esta programada no es la de las 21. No se manda nada."
             exit 0
           fi
+          # Sin espacios ni saltos de línea en los extremos: pegar la clave a
+          # veces los arrastra y la cabecera dejaría de coincidir.
+          SECRETO="$(printf '%s' "$SECRETO" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
           if [ -z "$SECRETO" ]; then
             echo "Falta el secreto CORREO_DIARIO_SECRETO en GitHub." >&2
             exit 1

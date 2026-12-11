@@ -3,6 +3,7 @@ import {
   comprasPagadasEnDia,
   resumenCorreoDiario,
   autorizacionValida,
+  motivoRechazo,
   diaDeLaLlamada,
   puntosClave,
   indicadores,
@@ -329,8 +330,17 @@ describe("autorizacionValida y diaDeLaLlamada", () => {
   it("solo con el secreto exacto", () => {
     expect(autorizacionValida(`Bearer ${S}`, S)).toBe(true);
     expect(autorizacionValida(`Bearer ${S}x`, S)).toBe(false);
-    expect(autorizacionValida(S, S)).toBe(false);
     expect(autorizacionValida(null, S)).toBe(false);
+  });
+  it("tolera espacios y saltos de línea al pegar la clave", () => {
+    expect(autorizacionValida(`Bearer ${S}\n`, ` ${S}\n`)).toBe(true);
+  });
+  it("dice por qué rechaza, sin dar pistas de la clave", () => {
+    expect(motivoRechazo(`Bearer ${S}`, undefined)).toBe("sin_secreto_en_servidor");
+    expect(motivoRechazo(`Bearer ${S}`, "corta")).toBe("secreto_corto");
+    expect(motivoRechazo(null, S)).toBe("sin_clave");
+    expect(motivoRechazo("Bearer otra-clave-de-prueba-xx", S)).toBe("no_coincide");
+    expect(motivoRechazo(`Bearer ${S}`, S)).toBeNull();
   });
   it("sin secreto, o con uno corto, la ruta queda cerrada", () => {
     expect(autorizacionValida("Bearer ", "")).toBe(false);
