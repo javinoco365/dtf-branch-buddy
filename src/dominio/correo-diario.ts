@@ -535,24 +535,42 @@ export function variacion(actual: number, anterior: number): number | null {
   return redondear(((actual - anterior) / Math.abs(anterior)) * 100, 1);
 }
 
+/** Por qué se rechaza una llamada: para el registro y para quien la lanza. */
+export type MotivoRechazo =
+  "sin_secreto_en_servidor" | "secreto_corto" | "sin_clave" | "no_coincide";
+
 /**
- * Si la cabecera `Authorization` trae el secreto: `Bearer <secreto>`. Sin
- * secreto configurado no vale nada (la ruta queda cerrada). Compara entero,
- * carácter a carácter, para no dar pistas por el tiempo de respuesta.
+ * Si la cabecera `Authorization` trae el secreto: `Bearer <secreto>`. Devuelve
+ * null si vale, o el motivo si no. Sin secreto configurado (o con menos de 16
+ * caracteres) no vale nada: la ruta queda cerrada. Se quitan los espacios y
+ * saltos de línea de los extremos de los dos lados (un secreto pegado en Vercel
+ * o en GitHub los arrastra a veces) y se compara entero, carácter a carácter,
+ * para no dar pistas por el tiempo de respuesta. El motivo no dice nada de la
+ * clave: solo si falta en el servidor, si falta en la llamada o si no coincide.
  */
-export function autorizacionValida(
+export function motivoRechazo(
   cabecera: string | null | undefined,
   secreto: string | null | undefined,
-): boolean {
-  if (!secreto || secreto.length < 16) return false;
-  const esperado = `Bearer ${secreto}`;
-  const dado = cabecera ?? "";
-  let distinto = dado.length ^ esperado.length;
-  for (let i = 0; i < esperado.length; i++) {
-    distinto |= esperado.charCodeAt(i) ^ (dado.charCodeAt(i) || 0);
+): MotivoRechazo | null {
+  const s = (secreto ?? "").trim();
+  if (!s) return "sin_secreto_en_servidor";
+  if (s.length < 16) return "secreto_corto";
+  const dado = (cabecera ?? "")
+    .trim()
+    .replace(/^Bearer\s+/i, "")
+    .trim();
+  if (!dado) return "sin_clave";
+  let distinto = dado.length ^ s.length;
+  for (let i = 0; i < s.length; i++) {
+    distinto |= s.charCodeAt(i) ^ (dado.charCodeAt(i) || 0);
   }
-  return distinto === 0;
+  return distinto === 0 ? null : "no_coincide";
 }
+
+export const autorizacionValida = (
+  cabecera: string | null | undefined,
+  secreto: string | null | undefined,
+) => motivoRechazo(cabecera, secreto) === null;
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 

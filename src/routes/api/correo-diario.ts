@@ -14,7 +14,7 @@
  */
 
 import { createFileRoute } from "@tanstack/react-router";
-import { autorizacionValida, diaDeLaLlamada } from "@/dominio/correo-diario";
+import { diaDeLaLlamada, motivoRechazo } from "@/dominio/correo-diario";
 import { diaEnEspana } from "@/dominio/fecha-documento";
 
 const json = (cuerpo: unknown, status = 200) =>
@@ -24,10 +24,13 @@ const json = (cuerpo: unknown, status = 200) =>
   });
 
 async function atender(request: Request): Promise<Response> {
-  if (
-    !autorizacionValida(request.headers.get("authorization"), process.env.CORREO_DIARIO_SECRETO)
-  ) {
-    return json({ error: "No autorizado" }, 401);
+  const motivo = motivoRechazo(
+    request.headers.get("authorization"),
+    process.env.CORREO_DIARIO_SECRETO,
+  );
+  if (motivo) {
+    console.warn(`[correo-diario] rechazada: ${motivo}`);
+    return json({ error: "No autorizado", motivo }, 401);
   }
   const url = new URL(request.url);
   const dia = diaDeLaLlamada(url.searchParams.get("dia"), diaEnEspana(new Date()));
