@@ -4,6 +4,7 @@ import {
   resumenCorreoDiario,
   autorizacionValida,
   motivoRechazo,
+  cabeceraEnUtf8,
   diaDeLaLlamada,
   puntosClave,
   indicadores,
@@ -331,6 +332,14 @@ describe("autorizacionValida y diaDeLaLlamada", () => {
     expect(autorizacionValida(`Bearer ${S}`, S)).toBe(true);
     expect(autorizacionValida(`Bearer ${S}x`, S)).toBe(false);
     expect(autorizacionValida(null, S)).toBe(false);
+  });
+  it("una clave con «ñ» o tildes coincide aunque la cabecera llegue en Latin-1", () => {
+    const clave = "clave-de-prueba-con-eñe-y-tildé1";
+    // Lo que entrega el servidor: cada byte UTF-8 como un carácter.
+    const latin1 = String.fromCharCode(...new TextEncoder().encode(`Bearer ${clave}`));
+    expect(latin1.length).toBeGreaterThan(`Bearer ${clave}`.length);
+    expect(autorizacionValida(latin1, clave)).toBe(true);
+    expect(cabeceraEnUtf8("Bearer solo-ascii")).toBe("Bearer solo-ascii");
   });
   it("tolera espacios y saltos de línea al pegar la clave", () => {
     expect(autorizacionValida(`Bearer ${S}\n`, ` ${S}\n`)).toBe(true);
