@@ -35,9 +35,13 @@
  */
 
 import { desglosePedido } from "./desglose-pedido";
-import { diaDelPedido } from "./dia-pedido";
+import { diaDelPedido, momentoDelPedido } from "./dia-pedido";
 import { redondear } from "./importes";
-import { diaRealizado } from "./realizado";
+import { parteVendida, type PedidoResumen } from "./kpis";
+import { pagadoConProforma } from "./pagos-proveedores";
+import { parteConAlgo, partirPedido } from "./por-linea";
+import { diaRealizado, momentoDeInstante } from "./realizado";
+import { CATEGORIAS_COMPRA } from "./compras";
 
 type Numerico = number | string | null | undefined;
 /** Los importes que lee desglosePedido: nunca `undefined`. */
@@ -51,11 +55,12 @@ export const ESTADOS_ABIERTOS = ["pendiente", "en_produccion", "imprimiendo", "l
 /** El negocio de la personalización textil, que no es una tienda. */
 export const NEGOCIO_TEXTIL = "textil";
 
-export type TipoProducto = "dtf" | "uv" | "textil";
+export type TipoProducto = "dtf" | "uv" | "otros" | "textil";
 
 export const NOMBRE_TIPO: Readonly<Record<TipoProducto, string>> = {
   dtf: "DTF/DTI por metros",
   uv: "DTF UV por metros",
+  otros: "Tiendas, sin metros",
   textil: "Personalización textil",
 };
 
@@ -72,9 +77,12 @@ export type PedidoTiendaCorreo = {
   iva: ImporteFila;
   envio: ImporteFila;
   total: ImporteFila;
-  metros_total: Numerico;
-  metros_uv?: Numerico;
-  bruta_uv?: Numerico;
+  metros_total: ImporteFila;
+  metros_uv?: ImporteFila;
+  bruta_uv?: ImporteFila;
+  iva_uv?: ImporteFila;
+  /** Lo devuelto al cliente (reembolsos), con IVA: se resta de la venta. */
+  devuelto?: ImporteFila;
 };
 
 /** Un pedido textil: solo guarda el día y no tiene metros. */
@@ -88,11 +96,15 @@ export type PedidoTextilCorreo = {
   iva: ImporteFila;
   envio: ImporteFila;
   total: ImporteFila;
+  /** Cuándo se apuntó (`created_at`): su hora, para el corte del correo. */
+  creado_en?: string | null;
 };
 
 export type CobroCorreo = {
   /** 'yyyy-mm-dd'. */
   fecha: string;
+  /** Cuándo se apuntó (`created_at`). */
+  creado_en?: string | null;
   importe: Numerico;
   metodo: string;
   /** La tienda del pedido, o NEGOCIO_TEXTIL. Nulo si no se sabe. */
@@ -113,6 +125,8 @@ export type CompraCorreo = {
   proforma_id: string | null;
   liquido: Numerico;
   total: ImporteFila;
+  /** En una factura casada: lo que hizo el casado (si la proforma ya estaba pagada). */
+  casado_resumen?: unknown;
 };
 
 export type GastoCajaCorreo = {
@@ -122,6 +136,8 @@ export type GastoCajaCorreo = {
   categoria: string;
   concepto: string;
   importe: Numerico;
+  /** Cuándo se apuntó (`created_at`). */
+  creado_en?: string | null;
 };
 
 export type EntradaCorreoDiario = {
@@ -212,21 +228,32 @@ type Linea = {
   tipos: Partial<Record<TipoProducto, { metros: number; base: number }>>;
 };
 
+/**
+ * Un pedido de tienda: venta neta de devoluciones (como Gerencia, totalNeto) y
+ * partido en DTF y UV con partirPedido, como el resto del CRM. Lo que no es UV
+ * ni tiene metros (una tarjeta regalo, un pedido sin montar) va a «otros»: así
+ * no cuenta como pedido de DTF ni infla el € por metro.
+ */
 function lineaTienda(p: PedidoTiendaCorreo): Linea {
+  const vendida = parteVendida(p);
   const d = desglosePedido(p);
-  const metrosDtf = num(p.metros_total);
-  const metrosUv = num(p.metros_uv);
-  const baseUv = Math.min(num(p.bruta_uv), d.productos);
+  const partes = partirPedido(p);
+  const baseDe = (x: PedidoResumen) => desglosePedido(x).productos * parteVendida(x);
   const tipos: Linea["tipos"] = {};
-  const baseDtf = d.productos - baseUv;
-  if (metrosDtf > 0 || baseDtf > 0.005 || (metrosUv === 0 && baseUv === 0)) {
-    tipos.dtf = { metros: metrosDtf, base: baseDtf };
-  }
-  if (metrosUv > 0 || baseUv > 0) tipos.uv = { metros: metrosUv, base: baseUv };
+  const metrosDtf = num(partes.dtf.metros_total);
+  if (metrosDtf > 0) tipos.dtf = { metros: metrosDtf, base: baseDe(partes.dtf) };
+  else if (parteConAlgo(partes.dtf)) tipos.otros = { metros: 0, base: baseDe(partes.dtf) };
+  if (parteConAlgo(partes.uv))
+    tipos.uv = { metros: num(partes.uv.metros_uv), base: baseDe(partes.uv) };
   return {
     negocio: p.tienda_id,
     canal: p.origen === "woocommerce" ? "web" : "manual",
-    cifras: { metrosDtf, metrosUv, total: d.total, base: d.productos },
+    cifras: {
+      metrosDtf: num(p.metros_total),
+      metrosUv: num(p.metros_uv),
+      total: d.total * vendida,
+      base: d.productos * vendida,
+    },
     tipos,
   };
 }
@@ -265,7 +292,7 @@ function bloque(lineas: readonly Linea[], nombres: ReadonlyMap<string, string>):
       t.base += v.base;
     }
   }
-  const orden: TipoProducto[] = ["dtf", "uv", "textil"];
+  const orden: TipoProducto[] = ["dtf", "uv", "otros", "textil"];
   return {
     total: redondearCifras(total),
     porTipo: orden
@@ -278,7 +305,8 @@ function bloque(lineas: readonly Linea[], nombres: ReadonlyMap<string, string>):
           pedidos: v.pedidos,
           metros: redondear(v.metros),
           base: redondear(v.base),
-          precioMetro: t !== "textil" && v.metros > 0 ? redondear(v.base / v.metros) : null,
+          precioMetro:
+            (t === "dtf" || t === "uv") && v.metros > 0 ? redondear(v.base / v.metros) : null,
         };
       }),
     porNegocio: [...porNegocio.entries()]
@@ -324,23 +352,9 @@ const NOMBRE_METODO: Readonly<Record<string, string>> = {
 
 export const nombreMetodo = (m: string) => NOMBRE_METODO[m] ?? m;
 
-/** Las categorías de compra como se leen (ver 20261013100000_compras_generales). */
-const NOMBRE_CATEGORIA: Readonly<Record<string, string>> = {
-  textil: "Textil",
-  consumibles: "Consumibles",
-  envios: "Envíos",
-  maquinaria: "Maquinaria",
-  informatica: "Informática",
-  publicidad: "Publicidad",
-  material: "Material",
-  reparaciones: "Reparaciones",
-  suministros: "Suministros",
-  servicios: "Servicios",
-  otros: "Otros",
-};
-
+/** La categoría de compra con su nombre de Compras («DTF UV subcontratado»…). */
 export const nombreCategoria = (c: string | null) =>
-  NOMBRE_CATEGORIA[c ?? "otros"] ?? (c ? c[0]!.toUpperCase() + c.slice(1) : "Otros");
+  CATEGORIAS_COMPRA.find((x) => x.valor === (c ?? "otros"))?.etiqueta ?? (c || "Otros");
 
 /** Las compras que cuentan como pagadas ese día (ver la cabecera). */
 export function comprasPagadasEnDia(compras: readonly CompraCorreo[], dia: string): CompraCorreo[] {
@@ -356,18 +370,62 @@ export function comprasPagadasEnDia(compras: readonly CompraCorreo[], dia: strin
   );
 }
 
-const importeCompra = (c: CompraCorreo) => num(c.liquido ?? c.total) || num(c.total);
+/**
+ * Lo que salió ese día por una compra: su líquido (o el total). En una factura
+ * casada con una proforma que ya se pagó, solo la diferencia: el anticipo salió
+ * el día de la proforma (como Tesorería, pagadoConProforma).
+ */
+const importeCompra = (c: CompraCorreo) =>
+  Math.max(0, (num(c.liquido ?? c.total) || num(c.total)) - pagadoConProforma(c.casado_resumen));
 
-export function resumenCorreoDiario(e: EntradaCorreoDiario): ResumenCorreoDiario {
+/**
+ * Un tramo del día por la hora de España ('hh:mm'): `hasta` deja fuera lo de
+ * esa hora en adelante y `desde`, lo de antes. El correo de las 21:00 cuenta el
+ * día hasta las 21:00, y al día siguiente avisa de lo que llegó después.
+ */
+export type TramoHoras = { desde?: string; hasta?: string };
+
+/**
+ * La hora de España de un apunte que solo guarda el día (un cobro, la caja, un
+ * pedido textil): la de su `created_at` si se apuntó ese mismo día. Si se
+ * apuntó después (un cobro web que entra con la sincronización de madrugada,
+ * un gasto apuntado al día siguiente), cuenta como llegado al final del día:
+ * así sale entre lo «de ayer» del correo siguiente en vez de perderse. Si se
+ * apuntó antes (con fecha adelantada), al principio.
+ */
+function momentoApunte(fecha: string, creado_en: string | null | undefined): string {
+  const dia = fecha.slice(0, 10);
+  const m = momentoDeInstante(creado_en);
+  if (!m) return `${dia}T00:00:00`;
+  const diaCreado = m.slice(0, 10);
+  if (diaCreado === dia) return m;
+  return diaCreado > dia ? `${dia}T23:59:59` : `${dia}T00:00:00`;
+}
+
+export function resumenCorreoDiario(
+  e: EntradaCorreoDiario,
+  tramo: TramoHoras = {},
+): ResumenCorreoDiario {
   const { dia } = e;
+  const enTramo = (momento: string | null) => {
+    if (!momento) return false;
+    const h = momento.slice(11, 16);
+    return (!tramo.desde || h >= tramo.desde) && (!tramo.hasta || h < tramo.hasta);
+  };
   const nombres = new Map(e.negocios.map((n) => [n.id, n.nombre]));
 
   // Sin repetir: la lectura junta tres consultas que pueden traer el mismo pedido.
   const tienda = [...new Map(e.pedidos.map((p) => [p.id, p])).values()];
   const textil = [...new Map(e.pedidosTextil.map((p) => [p.id, p])).values()];
 
-  const delDiaTienda = tienda.filter((p) => diaDelPedido(p) === dia);
-  const delDiaTextil = textil.filter((p) => p.fecha.slice(0, 10) === dia);
+  const delDiaTienda = tienda.filter(
+    (p) => diaDelPedido(p) === dia && enTramo(momentoDelPedido(p)),
+  );
+  const delDiaTextil = textil.filter(
+    (p) => p.fecha.slice(0, 10) === dia && enTramo(momentoApunte(p.fecha, p.creado_en)),
+  );
+  const realizadoEnTramo = (r: string | null) =>
+    diaRealizado(r) === dia && enTramo(momentoDeInstante(r));
   const vivo = (estado: string) => estado !== "cancelado";
 
   const entrados = bloque(
@@ -383,8 +441,8 @@ export function resumenCorreoDiario(e: EntradaCorreoDiario): ResumenCorreoDiario
 
   const sacados = bloque(
     [
-      ...tienda.filter((p) => diaRealizado(p.realizado_en) === dia).map(lineaTienda),
-      ...textil.filter((p) => diaRealizado(p.realizado_en) === dia).map(lineaTextil),
+      ...tienda.filter((p) => realizadoEnTramo(p.realizado_en)).map(lineaTienda),
+      ...textil.filter((p) => realizadoEnTramo(p.realizado_en)).map(lineaTextil),
     ],
     nombres,
   );
@@ -403,7 +461,9 @@ export function resumenCorreoDiario(e: EntradaCorreoDiario): ResumenCorreoDiario
     ),
   };
 
-  const cobrosDia = e.cobros.filter((c) => c.fecha.slice(0, 10) === dia);
+  const cobrosDia = e.cobros.filter(
+    (c) => c.fecha.slice(0, 10) === dia && enTramo(momentoApunte(c.fecha, c.creado_en)),
+  );
   const cobrado = {
     total: redondear(cobrosDia.reduce((s, c) => s + num(c.importe), 0)),
     porMetodo: agrupar(
@@ -418,7 +478,9 @@ export function resumenCorreoDiario(e: EntradaCorreoDiario): ResumenCorreoDiario
     ),
   };
 
-  const pagadas = comprasPagadasEnDia(e.compras, dia);
+  // El pago de una compra solo guarda el día, sin hora: cuenta entero en el
+  // correo de su día y nunca entre lo que llegó «después del correo».
+  const pagadas = tramo.desde ? [] : comprasPagadasEnDia(e.compras, dia);
   const pagado = {
     total: redondear(pagadas.reduce((s, c) => s + importeCompra(c), 0)),
     porCategoria: agrupar(pagadas, (c) => nombreCategoria(c.categoria), importeCompra),
@@ -429,7 +491,9 @@ export function resumenCorreoDiario(e: EntradaCorreoDiario): ResumenCorreoDiario
     ),
   };
 
-  const cajaDia = e.caja.filter((m) => m.fecha.slice(0, 10) === dia);
+  const cajaDia = e.caja.filter(
+    (m) => m.fecha.slice(0, 10) === dia && enTramo(momentoApunte(m.fecha, m.creado_en)),
+  );
   const gastosCaja = cajaDia.filter((m) => m.categoria === "gasto");
   const caja = {
     gastos: redondear(gastosCaja.reduce((s, m) => s + num(m.importe), 0)),
@@ -492,10 +556,16 @@ export function autorizacionValida(
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
-/** El día pedido en la llamada ('yyyy-mm-dd'), o `hoy` si no viene. Nulo si no es un día. */
-export function diaDeLaLlamada(valor: string | null | undefined, hoy: string): string | null {
-  if (!valor) return hoy;
-  if (!DIA.test(valor) || Number.isNaN(Date.parse(`${valor}T12:00:00Z`))) return null;
+/** El día pedido en la llamada ('yyyy-mm-dd'), o `porDefecto` si no viene. Nulo si no es un día. */
+export function diaDeLaLlamada(
+  valor: string | null | undefined,
+  porDefecto: string,
+): string | null {
+  if (!valor) return porDefecto;
+  if (!DIA.test(valor)) return null;
+  // Que exista: el 31-02 lo convierte Date en el 3 de marzo.
+  const d = new Date(`${valor}T12:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== valor) return null;
   return valor;
 }
 
@@ -525,15 +595,43 @@ export type PuntoClave =
     }
   | { tipo: "dinero"; cobrado: number; pagado: number; neto: number; gastosCaja: number }
   | { tipo: "origen"; nombre: string; porcentaje: number; negocios: number }
+  | {
+      tipo: "rezagados";
+      /** Desde qué hora de ayer: la del corte del correo. */
+      desde: string;
+      pedidos: number;
+      metros: number;
+      total: number;
+      sacados: number;
+      cobrado: number;
+    }
   | { tipo: "cancelados"; pedidos: number }
   | { tipo: "sin_cobros"; pedidos: number };
 
-export function puntosClave(r: ResumenCorreoDiario, anterior?: ResumenCorreoDiario): PuntoClave[] {
+export function puntosClave(
+  r: ResumenCorreoDiario,
+  anterior?: ResumenCorreoDiario,
+  /** Lo de ayer que llegó después del corte, con la hora del corte. */
+  ayer?: { resumen: ResumenCorreoDiario; desde: string },
+): PuntoClave[] {
   const e = r.entrados.total;
   const s = r.sacados.total;
   const metrosE = redondear(e.metrosDtf + e.metrosUv);
   const metrosS = redondear(s.metrosDtf + s.metrosUv);
-  const puntos: PuntoClave[] = [
+  const puntos: PuntoClave[] = [];
+  if (ayer) {
+    const t = ayer.resumen.entrados.total;
+    puntos.push({
+      tipo: "rezagados",
+      desde: ayer.desde,
+      pedidos: t.pedidos,
+      metros: redondear(t.metrosDtf + t.metrosUv),
+      total: t.total,
+      sacados: ayer.resumen.sacados.total.pedidos,
+      cobrado: ayer.resumen.cobrado.total,
+    });
+  }
+  puntos.push(
     {
       tipo: "venta",
       pedidos: e.pedidos,
@@ -556,7 +654,7 @@ export function puntosClave(r: ResumenCorreoDiario, anterior?: ResumenCorreoDiar
       neto: redondear(r.cobrado.total - r.pagado.total),
       gastosCaja: r.caja.gastos,
     },
-  ];
+  );
   const principal = r.entrados.porNegocio[0];
   if (principal && e.total > 0 && r.entrados.porNegocio.length > 1) {
     puntos.push({

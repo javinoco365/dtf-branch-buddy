@@ -277,8 +277,8 @@ describe("resumenCorreoDiario · cobrado, pagado y caja", () => {
     );
     expect(r.pagado.total).toBe(120);
     expect(r.pagado.porCategoria.map((c) => [c.nombre, c.importe])).toEqual([
-      ["Consumibles", 100],
-      ["Envíos", 20],
+      ["Consumibles DTF (tinta, film, polvo)", 100],
+      ["Mensajería y envíos", 20],
     ]);
   });
 
@@ -341,6 +341,7 @@ describe("autorizacionValida y diaDeLaLlamada", () => {
     expect(diaDeLaLlamada("2026-12-01", DIA)).toBe("2026-12-01");
     expect(diaDeLaLlamada("ayer", DIA)).toBeNull();
     expect(diaDeLaLlamada("2026-13-40", DIA)).toBeNull();
+    expect(diaDeLaLlamada("2026-02-31", DIA)).toBeNull();
   });
 });
 
@@ -401,6 +402,130 @@ describe("indicadores", () => {
     expect(indicadores(resumenCorreoDiario(entrada()))).toEqual({
       ticketMedio: null,
       precioMetroDtf: null,
+    });
+  });
+});
+
+describe("revisión: tipos, devoluciones y proformas", () => {
+  it("un pedido sin metros (tarjeta regalo) va a «otros» y no infla el € por metro", () => {
+    const r = resumenCorreoDiario(
+      entrada({
+        pedidos: [
+          pedido({ id: "a" }),
+          pedido({
+            id: "tarjeta",
+            metros_total: 0,
+            subtotal: 50,
+            iva: 10.5,
+            envio: 0,
+            total: 60.5,
+          }),
+        ],
+      }),
+    );
+    expect(r.entrados.porTipo.map((t) => [t.tipo, t.pedidos, t.base, t.precioMetro])).toEqual([
+      ["dtf", 1, 70, 7],
+      ["otros", 1, 50, null],
+    ]);
+  });
+
+  it("un pedido solo de UV sin importes guardados va entero al UV", () => {
+    const r = resumenCorreoDiario(
+      entrada({
+        pedidos: [
+          pedido({
+            id: "uv",
+            metros_total: 0,
+            metros_uv: 2,
+            bruta_uv: 0,
+            subtotal: 40.99,
+            iva: 8.61,
+            envio: 5.99,
+            total: 49.6,
+          }),
+        ],
+      }),
+    );
+    expect(r.entrados.porTipo.map((t) => [t.tipo, t.metros, t.base])).toEqual([["uv", 2, 35]]);
+  });
+
+  it("la venta resta lo devuelto, como Gerencia", () => {
+    const r = resumenCorreoDiario(
+      entrada({
+        pedidos: [
+          pedido({ id: "a", total: 200, subtotal: 165.29, iva: 34.71, envio: 0, devuelto: 50 }),
+        ],
+      }),
+    );
+    expect(r.entrados.total.total).toBe(150);
+    expect(r.entrados.total.base).toBe(123.97);
+  });
+
+  it("una factura casada con una proforma ya pagada solo cuenta la diferencia", () => {
+    const r = resumenCorreoDiario(
+      entrada({
+        compras: [
+          compra({
+            id: "fac",
+            liquido: 350,
+            total: 350,
+            casado_resumen: { pago: { proforma_pagada: true, liquido_proforma: 300 } },
+          }),
+        ],
+      }),
+    );
+    expect(r.pagado.total).toBe(50);
+  });
+});
+
+describe("corte de las 21:00 y lo de ayer", () => {
+  it("el día cuenta hasta el corte y lo de después sale como «de ayer»", () => {
+    const e = entrada({
+      pedidos: [
+        // Web: la hora de la web guardada como UTC.
+        pedido({ id: "temprano", fecha_pedido: `${DIA}T10:00:00+00:00` }),
+        pedido({ id: "tarde", fecha_pedido: `${DIA}T22:40:00+00:00` }),
+        // Del CRM: instante real. 20:30 UTC son las 21:30 en España (invierno).
+        pedido({ id: "crm", origen: "manual", fecha_pedido: `${DIA}T20:30:00+00:00` }),
+      ],
+      cobros: [
+        { fecha: DIA, creado_en: `${DIA}T09:00:00Z`, importe: 10, metodo: "web", negocio: "t1" },
+        { fecha: DIA, creado_en: `${DIA}T21:30:00Z`, importe: 20, metodo: "web", negocio: "t1" },
+        // Apuntado al día siguiente con fecha de hoy: llega «tarde».
+        {
+          fecha: DIA,
+          creado_en: "2026-12-12T00:10:00Z",
+          importe: 40,
+          metodo: "web",
+          negocio: "t1",
+        },
+      ],
+      compras: [compra({ id: "c" })],
+    });
+    const hasta = resumenCorreoDiario(e, { hasta: "21:00" });
+    const despues = resumenCorreoDiario(e, { desde: "21:00" });
+    expect(hasta.entrados.total.pedidos).toBe(1);
+    expect(despues.entrados.total.pedidos).toBe(2);
+    expect(hasta.cobrado.total).toBe(10);
+    expect(despues.cobrado.total).toBe(60);
+    // El pago de una compra no tiene hora: va entero al correo de su día.
+    expect(hasta.pagado.total).toBe(121);
+    expect(despues.pagado.total).toBe(0);
+  });
+
+  it("los puntos clave empiezan por lo de ayer", () => {
+    const ayer = resumenCorreoDiario(
+      entrada({
+        dia: "2026-12-10",
+        pedidos: [pedido({ id: "x", fecha_pedido: "2026-12-10T22:00:00+00:00" })],
+      }),
+      { desde: "21:00" },
+    );
+    const hoy = resumenCorreoDiario(entrada(), { hasta: "21:00" });
+    expect(puntosClave(hoy, undefined, { resumen: ayer, desde: "21:00" })[0]).toMatchObject({
+      tipo: "rezagados",
+      pedidos: 1,
+      metros: 10,
     });
   });
 });

@@ -48,12 +48,42 @@ export function asuntoCorreoDiario(r: ResumenCorreoDiario): string {
 
 export type Frase = { texto: string; aviso: boolean };
 
+/** Lo de ayer después del corte, para el correo: qué y cuánto. */
+export type Ayer = { resumen: ResumenCorreoDiario; desde: string };
+
+const hora = (hhmm: string) => hhmm.replace(/^0/, "");
+
+/** El aviso de lo que se quedó por detrás de ayer (lo que no salió en el correo de anoche). */
+export function fraseAyer(ayer: Ayer): Frase {
+  const p = puntosClave(ayer.resumen, undefined, ayer).find((x) => x.tipo === "rezagados");
+  if (!p || p.tipo !== "rezagados" || (p.pedidos === 0 && p.sacados === 0 && p.cobrado === 0)) {
+    return {
+      texto: `De ayer no se quedó nada por detrás: después de las ${hora(ayer.desde)} no entró, salió ni se cobró nada.`,
+      aviso: false,
+    };
+  }
+  const partes: string[] = [];
+  if (p.pedidos > 0)
+    partes.push(
+      `${p.pedidos === 1 ? "entró" : "entraron"} ${pedidosTxt(p.pedidos)}${p.metros > 0 ? ` (${metros(p.metros)})` : ""} por ${eur(p.total)}`,
+    );
+  if (p.sacados > 0)
+    partes.push(`${p.sacados === 1 ? "se sacó" : "se sacaron"} ${pedidosTxt(p.sacados)}`);
+  if (p.cobrado > 0) partes.push(`se cobraron ${eur(p.cobrado)}`);
+  const lista =
+    partes.length > 1 ? `${partes.slice(0, -1).join(", ")} y ${partes.at(-1)}` : partes[0]!;
+  return {
+    texto: `Ayer, después de las ${hora(ayer.desde)} (no salió en el correo de anoche): ${lista}.`,
+    aviso: true,
+  };
+}
+
 /** Cada punto clave en una frase, como la diría un gerente. Las de aviso llevan `aviso`. */
 export function frasesGerente(r: ResumenCorreoDiario, anterior?: ResumenCorreoDiario): Frase[] {
-  const frase = (p: PuntoClave): Frase => {
+  const frase = (p: PuntoClave): Frase | null => {
     switch (p.tipo) {
       case "venta": {
-        if (p.pedidos === 0) return { texto: "Hoy no ha entrado ningún pedido.", aviso: true };
+        if (p.pedidos === 0) return { texto: "No entró ningún pedido.", aviso: true };
         const comp =
           p.variacion === null || !anterior
             ? ""
@@ -61,15 +91,15 @@ export function frasesGerente(r: ResumenCorreoDiario, anterior?: ResumenCorreoDi
               ? `, lo mismo que ${diaPasado(anterior.dia)}`
               : `, un ${numero(Math.abs(p.variacion), 0)}\u00A0% ${p.variacion > 0 ? "más" : "menos"} que ${diaPasado(anterior.dia)}`;
         return {
-          texto: `Han entrado ${pedidosTxt(p.pedidos)}${p.metros > 0 ? ` (${metros(p.metros)})` : ""} por ${eur(p.total)} con IVA${comp}.`,
+          texto: `${p.pedidos === 1 ? "Entró" : "Entraron"} ${pedidosTxt(p.pedidos)}${p.metros > 0 ? ` (${metros(p.metros)})` : ""} por ${eur(p.total)} con IVA${comp}.`,
           aviso: false,
         };
       }
       case "produccion": {
         const sacado =
           p.sacados === 0
-            ? "No se ha sacado ningún pedido"
-            : `Se han sacado ${pedidosTxt(p.sacados)}${p.metrosSacados > 0 ? ` (${metros(p.metrosSacados)})` : ""}`;
+            ? "No se sacó ningún pedido"
+            : `${p.sacados === 1 ? "Se sacó" : "Se sacaron"} ${pedidosTxt(p.sacados)}${p.metrosSacados > 0 ? ` (${metros(p.metrosSacados)})` : ""}`;
         if (p.pendientePedidos === 0)
           return { texto: `${sacado}. Producción al día: no queda nada en curso.`, aviso: false };
         const cola =
@@ -79,13 +109,13 @@ export function frasesGerente(r: ResumenCorreoDiario, anterior?: ResumenCorreoDi
               ? `la cola baja ${metros(-p.saldoMetros)}`
               : "la cola se mantiene";
         return {
-          texto: `${sacado}; ${cola}. Quedan ${pedidosTxt(p.pendientePedidos)} en curso${p.pendienteMetros > 0 ? ` (${metros(p.pendienteMetros)})` : ""}.`,
+          texto: `${sacado}; ${cola}. ${p.pendientePedidos === 1 ? "Queda" : "Quedan"} ${pedidosTxt(p.pendientePedidos)} en curso${p.pendienteMetros > 0 ? ` (${metros(p.pendienteMetros)})` : ""}.`,
           aviso: p.saldoMetros > 0,
         };
       }
       case "dinero": {
         if (p.cobrado === 0 && p.pagado === 0)
-          return { texto: "No hay cobros ni pagos apuntados hoy.", aviso: false };
+          return { texto: "No hay cobros ni pagos apuntados ese día.", aviso: false };
         const caja = p.gastosCaja > 0 ? ` Aparte, ${eur(p.gastosCaja)} de gastos de caja.` : "";
         return {
           texto: `Cobrado ${eur(p.cobrado)} y pagado ${eur(p.pagado)}: el día deja ${eurConSigno(p.neto)}.${caja}`,
@@ -97,6 +127,9 @@ export function frasesGerente(r: ResumenCorreoDiario, anterior?: ResumenCorreoDi
           texto: `El ${numero(p.porcentaje, 0)}\u00A0% de la venta viene de ${p.nombre}.`,
           aviso: false,
         };
+      case "rezagados":
+        // Va aparte, en su recuadro (fraseAyer).
+        return null;
       case "cancelados":
         return {
           texto: `Ojo: ${pedidosTxt(p.pedidos)} del día ${p.pedidos === 1 ? "está cancelado" : "están cancelados"}.`,
@@ -104,12 +137,14 @@ export function frasesGerente(r: ResumenCorreoDiario, anterior?: ResumenCorreoDi
         };
       case "sin_cobros":
         return {
-          texto: `Ojo: han entrado ${pedidosTxt(p.pedidos)} y no consta ningún cobro con fecha de hoy.`,
+          texto: `Ojo: ${p.pedidos === 1 ? "entró" : "entraron"} ${pedidosTxt(p.pedidos)} y no consta ningún cobro con fecha de ese día.`,
           aviso: true,
         };
     }
   };
-  return puntosClave(r, anterior).map(frase);
+  return puntosClave(r, anterior)
+    .map(frase)
+    .filter((f): f is Frase => f !== null);
 }
 
 export type CifraClave = { titulo: string; valor: string; cambio: string };
@@ -183,16 +218,18 @@ export function htmlCorreoDiario(
   r: ResumenCorreoDiario,
   anterior?: ResumenCorreoDiario,
   enlacePanel?: string,
+  ayer?: Ayer,
+  corte?: string,
 ): string {
   const cifras = cifrasClave(r, anterior);
   const filas = [cifras.slice(0, 4), cifras.slice(4, 8)]
     .map(
       (f) =>
-        `<tr>${f.map((c) => tarjeta(c.titulo, c.valor, `${c.cambio} vs. hace 7 días`)).join("")}</tr>`,
+        `<tr>${f.map((c) => tarjeta(c.titulo, c.valor, c.cambio === "—" ? "sin comparación" : `${c.cambio} vs. hace 7 días`)).join("")}</tr>`,
     )
     .join("");
   const lista = r.vacio
-    ? `<p style="font-size:15px;color:${NOCHE}">Hoy no hay ningún movimiento: ni pedidos, ni cobros, ni pagos.</p>`
+    ? `<p style="font-size:15px;color:${NOCHE}">Ese día no hubo ningún movimiento: ni pedidos, ni cobros, ni pagos.</p>`
     : `<ul style="margin:0;padding-left:18px">${frasesGerente(r, anterior)
         .map(
           (f) =>
@@ -206,9 +243,20 @@ export function htmlCorreoDiario(
 <body style="margin:0;background:#FFFFFF;font-family:Arial,Helvetica,sans-serif">
 <div style="max-width:680px;margin:0 auto;padding:16px">
 <div style="background:${NOCHE};color:#FFFFFF;border-radius:12px;padding:16px 18px">
-  <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;color:${CIELO}">Cierre del día · DTI</div>
+  <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;color:${CIELO}">Cierre del día · DTI${corte ? ` · hasta las ${hora(corte)}` : ""}</div>
   <div style="font-size:20px;font-weight:700;margin-top:4px">${escapar(diaLargo(r.dia))}</div>
 </div>
+${
+  ayer
+    ? (() => {
+        const f = fraseAyer(ayer);
+        return `<div style="margin:16px 0 0;padding:12px 14px;border-radius:10px;border:2px solid ${f.aviso ? NARANJA : "#E3E7EF"};background:${f.aviso ? "#FFF4E8" : FONDO}">
+  <div style="font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:${f.aviso ? NARANJA : GRIS};font-weight:700">Ayer, después del correo</div>
+  <div style="font-size:15px;line-height:1.45;color:${NOCHE};margin-top:4px">${escapar(f.texto)}</div>
+</div>`;
+      })()
+    : ""
+}
 ${h2("En 30 segundos")}
 ${lista}
 ${h2("Cifras clave")}
@@ -221,10 +269,19 @@ ${h2("Cifras clave")}
 </div></body></html>`;
 }
 
-export function textoCorreoDiario(r: ResumenCorreoDiario, anterior?: ResumenCorreoDiario): string {
-  const l: string[] = [`CIERRE DEL DÍA · ${diaLargo(r.dia)}`, ""];
+export function textoCorreoDiario(
+  r: ResumenCorreoDiario,
+  anterior?: ResumenCorreoDiario,
+  ayer?: Ayer,
+  corte?: string,
+): string {
+  const l: string[] = [
+    `CIERRE DEL DÍA · ${diaLargo(r.dia)}${corte ? ` · hasta las ${hora(corte)}` : ""}`,
+    "",
+  ];
+  if (ayer) l.push(`AYER, DESPUÉS DEL CORREO: ${fraseAyer(ayer).texto}`, "");
   if (r.vacio) {
-    l.push("Hoy no hay ningún movimiento: ni pedidos, ni cobros, ni pagos.");
+    l.push("Ese día no hubo ningún movimiento: ni pedidos, ni cobros, ni pagos.");
     return l.join("\n");
   }
   l.push("EN 30 SEGUNDOS");

@@ -1,11 +1,12 @@
 /**
  * /api/correo-diario: manda el correo con el cierre del día.
  *
- * La llama cada noche la programación de GitHub (.github/workflows/
+ * La llama cada noche a las 21:00 la programación de GitHub (.github/workflows/
  * correo-diario.yml) con la cabecera `Authorization: Bearer <secreto>`. Sin el
  * secreto de CORREO_DIARIO_SECRETO responde 401 y no lee nada.
  *
- *   ?dia=aaaa-mm-dd  otro día (por defecto, hoy en España).
+ *   ?dia=aaaa-mm-dd  otro día. Por defecto, hoy en España, hasta la hora de
+ *                    corte (21:00), con lo de ayer de después de esa hora.
  *   ?vista=1         devuelve el cuerpo del correo sin mandarlo, para revisarlo.
  *   ?vista=pdf       devuelve el PDF adjunto sin mandarlo.
  *

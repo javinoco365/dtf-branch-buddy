@@ -1,7 +1,13 @@
 import type { jsPDF } from "jspdf";
 import { diaLargo, eur, fechaCorta, metros, numero } from "@/lib/format";
 import { LETRA, registrarFuentesPdf } from "@/lib/fuentes-pdf";
-import { cifrasClave, frasesGerente, pedidosTxt } from "@/lib/correo-diario-textos";
+import {
+  cifrasClave,
+  fraseAyer,
+  frasesGerente,
+  pedidosTxt,
+  type Ayer,
+} from "@/lib/correo-diario-textos";
 import {
   BLANCO,
   CIELO,
@@ -63,7 +69,7 @@ function seccion(doc: jsPDF, y0: number, titulo: string, nota?: string): number 
   return y + 6;
 }
 
-function cabecera(doc: jsPDF, r: ResumenCorreoDiario, subtitulo: string) {
+function cabecera(doc: jsPDF, r: ResumenCorreoDiario, subtitulo: string, corte = "") {
   doc.setFillColor(...NOCHE);
   doc.rect(0, 0, ANCHO, 30, "F");
   doc.setFont(LETRA.texto, "bold");
@@ -77,7 +83,34 @@ function cabecera(doc: jsPDF, r: ResumenCorreoDiario, subtitulo: string) {
   doc.setFont(LETRA.texto, "normal");
   doc.setFontSize(8);
   doc.setTextColor(200, 205, 225);
-  doc.text(`Cierre del ${fechaCorta(r.dia)}`, ANCHO - M, 22, { align: "right" });
+  doc.text(
+    `Cierre del ${fechaCorta(r.dia)}${corte ? ` · hasta las ${corte.replace(/^0/, "")}` : ""}`,
+    ANCHO - M,
+    22,
+    { align: "right" },
+  );
+}
+
+/** El recuadro de lo que se quedó por detrás de ayer: naranja si hay algo. */
+function recuadroAyer(doc: jsPDF, y: number, ayer: Ayer): number {
+  const f = fraseAyer(ayer);
+  doc.setFont(LETRA.texto, "normal");
+  doc.setFontSize(10);
+  const lineas = doc.splitTextToSize(f.texto, UTIL - 10) as string[];
+  const alto = 10 + lineas.length * 4.8;
+  doc.setFillColor(...(f.aviso ? ([255, 244, 232] as RGB) : FONDO));
+  doc.setDrawColor(...(f.aviso ? NARANJA : LINEA));
+  doc.setLineWidth(f.aviso ? 0.6 : 0.3);
+  doc.roundedRect(M, y, UTIL, alto, 2.5, 2.5, "FD");
+  doc.setFont(LETRA.texto, "bold");
+  doc.setFontSize(7.5);
+  doc.setTextColor(...(f.aviso ? NARANJA : GRIS));
+  doc.text("AYER, DESPUÉS DEL CORREO", M + 5, y + 5.5);
+  doc.setFont(LETRA.texto, "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(...TINTA);
+  doc.text(lineas, M + 5, y + 11);
+  return y + alto + 4;
 }
 
 function pie(doc: jsPDF) {
@@ -94,7 +127,12 @@ function pie(doc: jsPDF) {
 
 function frases(doc: jsPDF, y: number, r: ResumenCorreoDiario, a?: ResumenCorreoDiario): number {
   const lista = r.vacio
-    ? [{ texto: "Hoy no hay ningún movimiento: ni pedidos, ni cobros, ni pagos.", aviso: false }]
+    ? [
+        {
+          texto: "Ese día no hubo ningún movimiento: ni pedidos, ni cobros, ni pagos.",
+          aviso: false,
+        },
+      ]
     : frasesGerente(r, a);
   doc.setFont(LETRA.texto, "normal");
   doc.setFontSize(10.5);
@@ -144,7 +182,7 @@ function barras(doc: jsPDF, y: number, b: BloquePedidos): number {
     doc.setFont(LETRA.texto, "normal");
     doc.setFontSize(9.5);
     doc.setTextColor(...GRIS);
-    doc.text("Hoy no ha entrado venta.", M, y);
+    doc.text("No entró venta.", M, y);
     return y + 8;
   }
   const etiqueta = 52;
@@ -221,7 +259,7 @@ function tablaTipos(doc: jsPDF, autoTable: AutoTable, y: number, b: BloquePedido
     b.porTipo.map((t) => [
       t.nombre,
       String(t.pedidos),
-      t.tipo === "textil" ? "—" : metros(t.metros),
+      t.tipo === "textil" || t.tipo === "otros" ? "—" : metros(t.metros),
       eur(t.base),
       t.precioMetro === null ? "—" : eur(t.precioMetro),
     ]),
@@ -295,16 +333,18 @@ function nota(doc: jsPDF, y: number, texto: string): number {
 }
 
 /** Salta de página si lo que viene no cabe. */
-function sitio(doc: jsPDF, y: number, hace: number, r: ResumenCorreoDiario): number {
+function sitio(doc: jsPDF, y: number, hace: number, r: ResumenCorreoDiario, corte = ""): number {
   if (y + hace <= 280) return y;
   doc.addPage();
-  cabecera(doc, r, "Cierre del día · detalle (sigue)");
+  cabecera(doc, r, "Cierre del día · detalle (sigue)", corte);
   return 38;
 }
 
 export async function generarPdfCierreDiario(
   r: ResumenCorreoDiario,
   anterior?: ResumenCorreoDiario,
+  ayer?: Ayer,
+  corte?: string,
 ): Promise<Uint8Array> {
   const [{ jsPDF }, autoTableMod] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const autoTable = autoTableMod.default;
@@ -317,8 +357,9 @@ export async function generarPdfCierreDiario(
   });
 
   // Página 1: el resumen de gerente.
-  cabecera(doc, r, "Cierre del día · resumen para gerencia");
+  cabecera(doc, r, "Cierre del día · resumen para gerencia", corte);
   let y = 38;
+  if (ayer) y = recuadroAyer(doc, y, ayer);
   y = seccion(doc, y, "En 30 segundos");
   y = frases(doc, y + 1, r, anterior);
   y = seccion(
@@ -331,7 +372,7 @@ export async function generarPdfCierreDiario(
   y = seccion(doc, y, "De dónde viene la venta", "Pedidos entrados, € con IVA");
   y = barras(doc, y, r.entrados);
   if (r.entrados.porTipo.length) {
-    y = sitio(doc, y, 30, r);
+    y = sitio(doc, y, 30, r, corte);
     const i = indicadores(r);
     y = seccion(
       doc,
@@ -346,7 +387,7 @@ export async function generarPdfCierreDiario(
 
   // Página 2: el detalle.
   doc.addPage();
-  cabecera(doc, r, "Cierre del día · detalle");
+  cabecera(doc, r, "Cierre del día · detalle", corte);
   y = 38;
   y = seccion(
     doc,
@@ -355,7 +396,7 @@ export async function generarPdfCierreDiario(
     `${r.entrados.web} web · ${r.entrados.manual} a mano`,
   );
   if (r.entrados.total.pedidos) y = tablaNegocios(doc, autoTable, y, r.entrados);
-  else y = nota(doc, y, "Hoy no ha entrado ningún pedido.");
+  else y = nota(doc, y, "No entró ningún pedido.");
   if (r.cancelados)
     y = nota(
       doc,
@@ -363,7 +404,7 @@ export async function generarPdfCierreDiario(
       `Además, ${pedidosTxt(r.cancelados)} del día ${r.cancelados === 1 ? "está cancelado y no cuenta" : "están cancelados y no cuentan"}.`,
     );
 
-  y = sitio(doc, y, 30, r);
+  y = sitio(doc, y, 30, r, corte);
   y = seccion(
     doc,
     y,
@@ -372,11 +413,11 @@ export async function generarPdfCierreDiario(
   );
   if (r.sacados.total.pedidos) {
     y = tablaTipos(doc, autoTable, y, r.sacados);
-    y = sitio(doc, y, 20, r);
+    y = sitio(doc, y, 20, r, corte);
     y = tablaNegocios(doc, autoTable, y, r.sacados);
-  } else y = nota(doc, y, "Hoy no se ha sacado ningún pedido.");
+  } else y = nota(doc, y, "No se sacó ningún pedido.");
 
-  y = sitio(doc, y, 30, r);
+  y = sitio(doc, y, 30, r, corte);
   y = seccion(doc, y, `Cobrado · ${eur(r.cobrado.total)}`);
   if (r.cobrado.porMetodo.length) {
     y = dosTablas(
@@ -386,9 +427,9 @@ export async function generarPdfCierreDiario(
       ["Cómo", r.cobrado.porMetodo],
       ["De dónde viene", r.cobrado.porNegocio],
     );
-  } else y = nota(doc, y, "Hoy no hay cobros apuntados.");
+  } else y = nota(doc, y, "No hay cobros apuntados ese día.");
 
-  y = sitio(doc, y, 30, r);
+  y = sitio(doc, y, 30, r, corte);
   y = seccion(doc, y, `Pagado · ${eur(r.pagado.total)}`);
   if (r.pagado.porProveedor.length) {
     y = dosTablas(
@@ -398,10 +439,10 @@ export async function generarPdfCierreDiario(
       ["Proveedor", r.pagado.porProveedor],
       ["Categoría", r.pagado.porCategoria],
     );
-  } else y = nota(doc, y, "Hoy no hay facturas de compra marcadas como pagadas.");
+  } else y = nota(doc, y, "No hay facturas de compra pagadas ese día.");
 
   if (r.caja.gastos > 0 || r.caja.ingresos > 0) {
-    y = sitio(doc, y, 30, r);
+    y = sitio(doc, y, 30, r, corte);
     y = seccion(
       doc,
       y,
@@ -410,14 +451,14 @@ export async function generarPdfCierreDiario(
     if (r.caja.detalle.length) y = tablaImportes(doc, autoTable, y, "Gasto", r.caja.detalle);
   }
 
-  y = sitio(doc, y, 32, r);
+  y = sitio(doc, y, 32, r, corte);
   y = seccion(doc, y + 2, "Cómo se cuenta");
   nota(
     doc,
     y,
-    "Entrados: pedidos con fecha de hoy, sin los cancelados. Sacados: pedidos marcados hoy como enviados o entregados, sean del día que sean. " +
-      "€ con IVA: lo que paga el cliente, con el envío. € sin IVA: los productos, sin IVA ni envío. € / metro: € sin IVA entre metros. " +
-      "Cobrado: cobros con fecha de hoy, sin propinas. Pagado: facturas de compra con fecha de pago de hoy, por su líquido. " +
+    "Entrados: pedidos con fecha del día, sin los cancelados. Sacados: pedidos marcados ese día como enviados o entregados, sean del día que sean. " +
+      "€ con IVA: lo que paga el cliente, con el envío y sin lo devuelto. € sin IVA: los productos, sin IVA ni envío. € / metro: € sin IVA entre metros. " +
+      "Cobrado: cobros con fecha del día, sin propinas. Pagado: facturas de compra con fecha de pago de ese día, por su líquido (sin el anticipo de su proforma). " +
       "Los gastos de caja van aparte de lo pagado: si una compra en efectivo también se apuntó en Caja, saldría dos veces. " +
       "Las variaciones comparan con el mismo día de la semana anterior.",
   );
