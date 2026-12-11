@@ -1,0 +1,54 @@
+# El cierre del día por correo.
+#
+# Cada noche llama a /api/correo-diario del panel, que calcula el día y manda
+# el correo con el PDF. Aquí no se compila ni se instala nada: una sola
+# llamada con curl, unos segundos de ejecución (el repositorio es público, así
+# que no gasta minutos de pago).
+#
+# La hora de GitHub es UTC: 20:05 UTC son las 21:05 en invierno y las 22:05 en
+# verano en España. GitHub puede retrasar las programadas unos minutos.
+#
+# Hace falta:
+#   - el secreto CORREO_DIARIO_SECRETO en GitHub (Settings › Secrets and
+#     variables › Actions), con el mismo valor que en el despliegue;
+#   - opcional, la variable CORREO_DIARIO_URL si el panel cambia de dirección.
+#
+# También se puede lanzar a mano (Actions › Cierre del día › Run workflow),
+# con otro día si hace falta repetirlo.
+
+name: Cierre del día
+
+on:
+  schedule:
+    - cron: "5 20 * * *"
+  workflow_dispatch:
+    inputs:
+      dia:
+        description: "Día (aaaa-mm-dd). Vacío: hoy."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  enviar:
+    name: Mandar el correo
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Llamar al panel
+        env:
+          SECRETO: ${{ secrets.CORREO_DIARIO_SECRETO }}
+          URL: ${{ vars.CORREO_DIARIO_URL || 'https://panel.ronocadesarrollos.com/api/correo-diario' }}
+          DIA: ${{ inputs.dia }}
+        run: |
+          if [ -z "$SECRETO" ]; then
+            echo "Falta el secreto CORREO_DIARIO_SECRETO en GitHub." >&2
+            exit 1
+          fi
+          destino="$URL"
+          if [ -n "$DIA" ]; then destino="$URL?dia=$DIA"; fi
+          curl --fail-with-body --silent --show-error --max-time 120 \
+            --retry 2 --retry-delay 30 \
+            -X POST -H "Authorization: Bearer $SECRETO" "$destino"
