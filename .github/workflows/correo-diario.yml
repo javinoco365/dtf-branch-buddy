@@ -64,6 +64,9 @@ jobs:
             echo "Falta el secreto CORREO_DIARIO_SECRETO en GitHub." >&2
             exit 1
           fi
+          # La huella de la clave (8 caracteres de su SHA-256): si la llamada da
+          # 401, se compara con la que devuelve el servidor sin enseñar la clave.
+          echo "Clave de GitHub: huella $(printf '%s' "$SECRETO" | sha256sum | cut -c1-8), ${#SECRETO} caracteres."
           destino="$URL"
           if [ -n "$DIA" ]; then destino="$URL?dia=$DIA"; fi
           curl --fail-with-body --silent --show-error --max-time 120 \

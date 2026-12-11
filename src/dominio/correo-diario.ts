@@ -535,6 +535,13 @@ export function variacion(actual: number, anterior: number): number | null {
   return redondear(((actual - anterior) / Math.abs(anterior)) * 100, 1);
 }
 
+/** El secreto como se compara: sin espacios ni saltos de línea en los extremos. */
+export const limpiarSecreto = (s: string | null | undefined) => (s ?? "").trim();
+
+/** La clave que trae `Authorization: Bearer <clave>`, limpia como el secreto. */
+export const claveDeLaCabecera = (cabecera: string | null | undefined) =>
+  limpiarSecreto((cabecera ?? "").trim().replace(/^Bearer\s+/i, ""));
+
 /** Por qué se rechaza una llamada: para el registro y para quien la lanza. */
 export type MotivoRechazo =
   "sin_secreto_en_servidor" | "secreto_corto" | "sin_clave" | "no_coincide";
@@ -552,13 +559,10 @@ export function motivoRechazo(
   cabecera: string | null | undefined,
   secreto: string | null | undefined,
 ): MotivoRechazo | null {
-  const s = (secreto ?? "").trim();
+  const s = limpiarSecreto(secreto);
   if (!s) return "sin_secreto_en_servidor";
   if (s.length < 16) return "secreto_corto";
-  const dado = (cabecera ?? "")
-    .trim()
-    .replace(/^Bearer\s+/i, "")
-    .trim();
+  const dado = claveDeLaCabecera(cabecera);
   if (!dado) return "sin_clave";
   let distinto = dado.length ^ s.length;
   for (let i = 0; i < s.length; i++) {
