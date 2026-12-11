@@ -538,9 +538,33 @@ export function variacion(actual: number, anterior: number): number | null {
 /** El secreto como se compara: sin espacios ni saltos de línea en los extremos. */
 export const limpiarSecreto = (s: string | null | undefined) => (s ?? "").trim();
 
+/**
+ * Una cabecera HTTP tal como la escribió quien llama. Las cabeceras viajan en
+ * bytes y el servidor las lee como Latin-1, un carácter por byte: una clave con
+ * una «ñ» o una tilde (dos bytes en UTF-8) llega con un carácter de más y no
+ * coincide. Si trae caracteres fuera de ASCII, se vuelven a leer sus bytes como
+ * UTF-8; si eso no da un texto válido, se deja como llegó.
+ */
+export function cabeceraEnUtf8(valor: string | null | undefined): string {
+  const v = valor ?? "";
+  const codigos = Array.from(v, (c) => c.charCodeAt(0));
+  // Todo ASCII: nada que arreglar. Algo por encima de 255: no son bytes.
+  if (codigos.every((c) => c < 0x80) || codigos.some((c) => c > 0xff)) return v;
+  try {
+    const bytes = Uint8Array.from(codigos);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return v;
+  }
+}
+
 /** La clave que trae `Authorization: Bearer <clave>`, limpia como el secreto. */
 export const claveDeLaCabecera = (cabecera: string | null | undefined) =>
-  limpiarSecreto((cabecera ?? "").trim().replace(/^Bearer\s+/i, ""));
+  limpiarSecreto(
+    cabeceraEnUtf8(cabecera)
+      .trim()
+      .replace(/^Bearer\s+/i, ""),
+  );
 
 /** Por qué se rechaza una llamada: para el registro y para quien la lanza. */
 export type MotivoRechazo =
