@@ -14,7 +14,12 @@
  */
 
 import { createFileRoute } from "@tanstack/react-router";
-import { diaDeLaLlamada, motivoRechazo } from "@/dominio/correo-diario";
+import {
+  claveDeLaCabecera,
+  diaDeLaLlamada,
+  limpiarSecreto,
+  motivoRechazo,
+} from "@/dominio/correo-diario";
 import { diaEnEspana } from "@/dominio/fecha-documento";
 
 const json = (cuerpo: unknown, status = 200) =>
@@ -23,14 +28,34 @@ const json = (cuerpo: unknown, status = 200) =>
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
 
+/**
+ * La huella de una clave: los 8 primeros caracteres de su SHA-256 y su
+ * longitud. Sirve para ver si la clave de Vercel y la de GitHub son la misma
+ * sin enseñar ninguna: con 8 caracteres de la huella no se puede sacar una
+ * clave aleatoria de 32.
+ */
+async function huella(clave: string): Promise<{ huella: string; longitud: number }> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clave));
+  const hex = [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return { huella: hex.slice(0, 8), longitud: clave.length };
+}
+
 async function atender(request: Request): Promise<Response> {
-  const motivo = motivoRechazo(
-    request.headers.get("authorization"),
-    process.env.CORREO_DIARIO_SECRETO,
-  );
+  const cabecera = request.headers.get("authorization");
+  const secreto = process.env.CORREO_DIARIO_SECRETO;
+  const motivo = motivoRechazo(cabecera, secreto);
   if (motivo) {
     console.warn(`[correo-diario] rechazada: ${motivo}`);
-    return json({ error: "No autorizado", motivo }, 401);
+    if (motivo !== "no_coincide") return json({ error: "No autorizado", motivo }, 401);
+    return json(
+      {
+        error: "No autorizado",
+        motivo,
+        servidor: await huella(limpiarSecreto(secreto)),
+        recibida: await huella(claveDeLaCabecera(cabecera)),
+      },
+      401,
+    );
   }
   const url = new URL(request.url);
   const dia = diaDeLaLlamada(url.searchParams.get("dia"), diaEnEspana(new Date()));
